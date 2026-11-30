@@ -227,13 +227,14 @@ export const normalizeSearchProviderSettings = (value: unknown): SearchProviderD
   const providers = searchProviders.map((provider) => {
     const override = overrides.get(provider.id);
     if (!override) return provider;
+    const prefixes = getUsablePrefixes(override.prefixes, provider.prefixes);
     return {
       ...provider,
       name: typeof override.name === 'string' && override.name.trim() ? override.name.trim() : provider.name,
       urlTemplate: isValidProviderTemplate(override.urlTemplate) ? override.urlTemplate.trim() : provider.urlTemplate,
-      prefixes: normalizePrefixes(override.prefixes, provider.prefixes),
-      prefix: normalizePrefixes(override.prefixes, provider.prefixes)[0] ?? provider.prefix,
-      aliases: normalizePrefixes(override.prefixes, provider.prefixes),
+      prefixes,
+      prefix: prefixes[0],
+      aliases: prefixes,
       enabled: override.enabled !== false,
     };
   });
@@ -247,6 +248,7 @@ export const normalizeSearchProviderSettings = (value: unknown): SearchProviderD
     )
       continue;
     const prefixes = normalizePrefixes(provider.prefixes, []);
+    if (!prefixes.length) continue;
     providers.push({
       ...baseProvider(
         provider.id,
@@ -263,6 +265,31 @@ export const normalizeSearchProviderSettings = (value: unknown): SearchProviderD
   return providers;
 };
 
+export const serializeSearchProviderSettings = (providers: SearchProviderDefinition[]): SearchProviderSettings => {
+  const changedProviders = providers.filter((provider) => {
+    const defaults = searchProviders.find(({ id }) => id === provider.id);
+    if (!defaults) return true;
+    return (
+      provider.name !== defaults.name ||
+      provider.urlTemplate !== defaults.urlTemplate ||
+      provider.enabled !== defaults.enabled ||
+      provider.prefixes.length !== defaults.prefixes.length ||
+      provider.prefixes.some((prefix, index) => prefix !== defaults.prefixes[index])
+    );
+  });
+
+  return {
+    providers: changedProviders.map(({ id, name, urlTemplate, prefixes, enabled, builtIn }) => ({
+      id,
+      name,
+      urlTemplate,
+      prefixes,
+      enabled,
+      builtIn,
+    })) as SearchProviderDefinition[],
+  };
+};
+
 const normalizePrefixes = (value: unknown, fallback: string[]): string[] => {
   if (!Array.isArray(value)) return fallback;
   return [
@@ -273,6 +300,11 @@ const normalizePrefixes = (value: unknown, fallback: string[]): string[] => {
         .filter(Boolean),
     ),
   ];
+};
+
+const getUsablePrefixes = (value: unknown, fallback: string[]): string[] => {
+  const prefixes = normalizePrefixes(value, fallback);
+  return prefixes.length ? prefixes : fallback;
 };
 
 export const isValidProviderTemplate = (template: unknown): template is string =>
@@ -510,6 +542,7 @@ export const createProviderSearchItem = (provider: SearchProviderDefinition, que
     icon: '↗',
     type: 'search',
     keywords: [provider.name, normalizedQuery],
+    provider,
     url: provider.urlTemplate.includes('%s')
       ? provider.urlTemplate.replace(/%s/g, encodeURIComponent(normalizedQuery))
       : provider.urlTemplate,

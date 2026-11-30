@@ -14,7 +14,7 @@ export function EmptyState({ isBusy, mode, loadingState, emptyState }: EmptyStat
     );
   }
 
-  const provider = emptyState?.providerId ? getSearchProvider(emptyState.providerId) : null;
+  const provider = emptyState?.provider ?? (emptyState?.providerId ? getSearchProvider(emptyState.providerId) : null);
 
   return (
     <div
@@ -23,7 +23,7 @@ export function EmptyState({ isBusy, mode, loadingState, emptyState }: EmptyStat
     >
       {provider ? (
         <span className="empty-state-mark">
-          <ProviderIcon providerId={provider.id} />
+          <ProviderIcon providerId={provider.id} provider={provider} />
         </span>
       ) : (
         <span className="empty-state-icon" aria-hidden="true">

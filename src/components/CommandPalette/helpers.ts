@@ -152,6 +152,7 @@ export const getEmptyState = (
       title: `${providerCandidate.verb} ${providerCandidate.name}`,
       detail: `Press Tab to ${providerCandidate.verb.toLowerCase()} ${providerCandidate.name}.`,
       providerId: providerCandidate.id,
+      provider: providerCandidate,
     };
   }
 
@@ -162,6 +163,7 @@ export const getEmptyState = (
       title: `${activeProvider.verb} ${activeProvider.name}`,
       detail: `Type ${searchPrompt}, then press Enter. ${activeProvider.name} opens in a new tab.`,
       providerId: activeProvider.id,
+      provider: activeProvider,
     };
   }
 

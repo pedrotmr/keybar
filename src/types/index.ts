@@ -89,6 +89,7 @@ export interface HistoryItem extends BaseItem {
 export interface SearchItem extends BaseItem {
   type: 'search';
   url: string;
+  provider?: import('@/utils/searchProviders').SearchProviderDefinition;
 }
 
 export interface UrlItem extends BaseItem {

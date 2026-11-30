@@ -22,6 +22,7 @@ import {
   normalizeSearchProviderSettings,
   parseProviderQuery,
   SEARCH_PROVIDER_SETTINGS_KEY,
+  serializeSearchProviderSettings,
 } from '@/utils/searchProviders';
 import type { SearchProviderDefinition } from '@/utils/searchProviders';
 import { isTabInSplitView } from '@/utils/splitViews';
@@ -59,7 +60,9 @@ export const useCommandPaletteModel = ({
   const [mode, setMode] = useState<CommandPaletteMode>(initialMode);
   const [query, setQuery] = useState('');
   const [activeProvider, setActiveProvider] = useState<SearchProviderDefinition | null>(null);
-  const [searchProviders, setSearchProviders] = useState<SearchProviderDefinition[]>([]);
+  const [searchProviders, setSearchProviders] = useState<SearchProviderDefinition[]>(() =>
+    normalizeSearchProviderSettings(undefined),
+  );
   const [scopeAnnouncement, setScopeAnnouncement] = useState('');
   const providerOriginQuery = useRef('');
 
@@ -1376,9 +1379,11 @@ export const useCommandPaletteModel = ({
 
   const handleSearchProvidersChange = (providers: SearchProviderDefinition[]): void => {
     setSearchProviders(providers);
-    void globalThis.chrome?.storage?.local?.set({ [SEARCH_PROVIDER_SETTINGS_KEY]: { providers } }).catch(() => {
-      notify('Could not save search provider settings.');
-    });
+    void globalThis.chrome?.storage?.local
+      ?.set({ [SEARCH_PROVIDER_SETTINGS_KEY]: serializeSearchProviderSettings(providers) })
+      .catch(() => {
+        notify('Could not save search provider settings.');
+      });
   };
 
   const emptyState = getEmptyState(providerCandidate, activeProvider, query);

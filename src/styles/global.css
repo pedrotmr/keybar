@@ -1160,9 +1160,9 @@ mark {
   gap: 3px;
   margin-bottom: 12px;
   padding: 9px 11px;
-  border: 1px solid color-mix(in srgb, #c77b19 45%, var(--cc-border));
+  border: 1px solid color-mix(in srgb, var(--cc-danger) 45%, var(--cc-border));
   border-radius: 9px;
-  background: color-mix(in srgb, #c77b19 9%, var(--cc-bg));
+  background: color-mix(in srgb, var(--cc-danger) 9%, var(--cc-bg));
   color: var(--cc-text);
   font-size: calc(11px * var(--cc-font-scale));
 }
@@ -1241,7 +1241,7 @@ mark {
   font-size: calc(9px * var(--cc-font-scale));
 }
 .provider-conflict-note.has-conflict {
-  color: #bd7414;
+  color: var(--cc-danger);
 }
 .provider-empty {
   margin: 8px 0;
@@ -1269,7 +1269,7 @@ mark {
   border: 0;
   border-radius: 7px;
   background: var(--cc-accent);
-  color: white;
+  color: var(--cc-accent-contrast);
   font: inherit;
   font-size: calc(11px * var(--cc-font-scale));
   cursor: pointer;

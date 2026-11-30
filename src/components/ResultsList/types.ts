@@ -1,4 +1,5 @@
 import type { PaletteItem } from '@/types';
+import type { SearchProviderDefinition } from '@/utils/searchProviders';
 
 export interface ResultsEmptyStateAction {
   label: string;
@@ -10,6 +11,7 @@ export interface ResultsEmptyState {
   title: string;
   detail: string;
   providerId?: string;
+  provider?: SearchProviderDefinition;
   action?: ResultsEmptyStateAction;
 }
 

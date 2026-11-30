@@ -64,7 +64,16 @@ export function ProviderGlyph({ id, label }: ProviderGlyphProps) {
         textAnchor="middle"
         letterSpacing="-1"
       >
-        {id === 'yahoo' ? 'Y!' : (label?.trim().slice(0, 2) || '?').toUpperCase()}
+        {id === 'yahoo'
+          ? 'Y!'
+          : (
+              label
+                ?.trim()
+                .split(/\s+/)
+                .slice(0, 2)
+                .map((word) => word[0])
+                .join('') || '?'
+            ).toUpperCase()}
       </text>
     </svg>
   );

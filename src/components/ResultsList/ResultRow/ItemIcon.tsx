@@ -129,8 +129,8 @@ export function ItemIcon({ item }: ItemIconProps) {
   if (item.type === 'search') {
     const providerId = item.id.replace(/^search-/, '');
 
-    if (getSearchProvider(providerId)) {
-      return <ProviderIcon providerId={providerId} />;
+    if (item.provider || getSearchProvider(providerId)) {
+      return <ProviderIcon providerId={providerId} provider={item.provider} />;
     }
   }
 

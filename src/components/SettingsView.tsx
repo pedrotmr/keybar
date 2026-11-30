@@ -54,12 +54,12 @@ export function SettingsView({
       </div>
 
       <ShortcutSettingsRow onManageShortcuts={onManageShortcuts} />
-      <SearchProviderSection providers={searchProviders} onChange={onSearchProvidersChange} />
       <AppearanceSection preferences={preferences} onChange={onChange} />
       <PaletteSection preferences={preferences} onChange={onChange} />
       <FontFamilySection preferences={preferences} onChange={onChange} />
       <CommandBarSizeSection preferences={preferences} onChange={onChange} />
       <WindowModeSection preferences={preferences} onChange={onChange} />
+      <SearchProviderSection providers={searchProviders} onChange={onSearchProvidersChange} />
     </section>
   );
 }

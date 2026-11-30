@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type KeyboardEvent } from 'react';
 import { baseProvider, detectProviderPrefixConflicts, isValidProviderTemplate } from '@/utils/searchProviders';
 import type { SearchProviderDefinition } from '@/utils/searchProviders';
 
@@ -9,6 +9,7 @@ interface SearchProviderSectionProps {
 
 export function SearchProviderSection({ providers, onChange }: SearchProviderSectionProps) {
   const [filter, setFilter] = useState('');
+  const [providerDrafts, setProviderDrafts] = useState<Record<string, string>>({});
   const [newName, setNewName] = useState('');
   const [newUrl, setNewUrl] = useState('');
   const [newPrefixes, setNewPrefixes] = useState('');
@@ -42,13 +43,61 @@ export function SearchProviderSection({ providers, onChange }: SearchProviderSec
     onChange(providers.map((provider) => (provider.id === id ? { ...provider, ...update } : provider)));
   };
 
+  const draftKey = (id: string, field: string) => `${id}:${field}`;
+  const draftValue = (id: string, field: string, fallback: string) => providerDrafts[draftKey(id, field)] ?? fallback;
+  const setDraft = (id: string, field: string, value: string) => {
+    setProviderDrafts((drafts) => ({ ...drafts, [draftKey(id, field)]: value }));
+  };
+  const clearDraft = (id: string, field: string) => {
+    setProviderDrafts((drafts) => {
+      const next = { ...drafts };
+      delete next[draftKey(id, field)];
+      return next;
+    });
+  };
+  const commitName = (provider: SearchProviderDefinition) => {
+    const value = providerDrafts[draftKey(provider.id, 'name')];
+    if (value === undefined) return;
+    if (value.trim()) updateProvider(provider.id, { name: value.trim() });
+    clearDraft(provider.id, 'name');
+  };
+  const commitUrl = (provider: SearchProviderDefinition) => {
+    const value = providerDrafts[draftKey(provider.id, 'url')];
+    if (value === undefined) return;
+    if (isValidProviderTemplate(value)) updateProvider(provider.id, { urlTemplate: value.trim() });
+    clearDraft(provider.id, 'url');
+  };
+  const commitPrefixes = (provider: SearchProviderDefinition) => {
+    const value = providerDrafts[draftKey(provider.id, 'prefixes')];
+    if (value === undefined) return;
+    const prefixes = [
+      ...new Set(
+        value
+          .split(/[\s,]+/)
+          .map((prefix) => prefix.trim().toLowerCase())
+          .filter(Boolean),
+      ),
+    ];
+    if (prefixes.length) updateProvider(provider.id, { prefixes, prefix: prefixes[0], aliases: prefixes });
+    clearDraft(provider.id, 'prefixes');
+  };
+  const commitOnEnter = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Enter') event.currentTarget.blur();
+  };
+
+  const newPrefixValues = [
+    ...new Set(
+      newPrefixes
+        .split(/[\s,]+/)
+        .map((prefix) => prefix.trim().toLowerCase())
+        .filter(Boolean),
+    ),
+  ];
+
   const addProvider = () => {
     const name = newName.trim();
     const url = newUrl.trim();
-    const prefixes = newPrefixes
-      .split(/[\s,]+/)
-      .map((prefix) => prefix.trim().toLowerCase())
-      .filter(Boolean);
+    const prefixes = newPrefixValues;
     if (!name || !isValidProviderTemplate(url) || !url.includes('%s') || !prefixes.length) return;
     const slug =
       name
@@ -106,33 +155,29 @@ export function SearchProviderSection({ providers, onChange }: SearchProviderSec
               <label>
                 <span>Name</span>
                 <input
-                  value={provider.name}
-                  onChange={(event) => updateProvider(provider.id, { name: event.target.value })}
+                  value={draftValue(provider.id, 'name', provider.name)}
+                  onChange={(event) => setDraft(provider.id, 'name', event.target.value)}
+                  onBlur={() => commitName(provider)}
+                  onKeyDown={commitOnEnter}
                 />
               </label>
               <label>
                 <span>URL template</span>
                 <input
-                  value={provider.urlTemplate}
-                  onChange={(event) => updateProvider(provider.id, { urlTemplate: event.target.value })}
+                  value={draftValue(provider.id, 'url', provider.urlTemplate)}
+                  onChange={(event) => setDraft(provider.id, 'url', event.target.value)}
+                  onBlur={() => commitUrl(provider)}
+                  onKeyDown={commitOnEnter}
                   spellCheck={false}
                 />
               </label>
               <label>
                 <span>Trigger prefixes</span>
                 <input
-                  value={provider.prefixes.join(', ')}
-                  onChange={(event) => {
-                    const prefixes = [
-                      ...new Set(
-                        event.target.value
-                          .split(/[\s,]+/)
-                          .map((value) => value.trim().toLowerCase())
-                          .filter(Boolean),
-                      ),
-                    ];
-                    updateProvider(provider.id, { prefixes, prefix: prefixes[0] ?? '', aliases: prefixes });
-                  }}
+                  value={draftValue(provider.id, 'prefixes', provider.prefixes.join(', '))}
+                  onChange={(event) => setDraft(provider.id, 'prefixes', event.target.value)}
+                  onBlur={() => commitPrefixes(provider)}
+                  onKeyDown={commitOnEnter}
                   aria-describedby={`provider-conflicts-${provider.id}`}
                 />
               </label>
@@ -177,7 +222,7 @@ export function SearchProviderSection({ providers, onChange }: SearchProviderSec
           className="provider-add-button"
           onClick={addProvider}
           disabled={
-            !newName.trim() || !isValidProviderTemplate(newUrl) || !newUrl.includes('%s') || !newPrefixes.trim()
+            !newName.trim() || !isValidProviderTemplate(newUrl) || !newUrl.includes('%s') || !newPrefixValues.length
           }
         >
           Add provider
