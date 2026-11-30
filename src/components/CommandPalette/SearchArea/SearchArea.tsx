@@ -127,7 +127,11 @@ export function SearchArea({
             aria-label={`${providerCandidates[0].verb} ${providerCandidates[0].name}`}
             onClick={() => onActivateProvider(providerCandidates[0])}
           >
-            <ProviderIcon providerId={providerCandidates[0].id} className="provider-hint-icon" />
+            <ProviderIcon
+              providerId={providerCandidates[0].id}
+              provider={providerCandidates[0]}
+              className="provider-hint-icon"
+            />
             <kbd aria-hidden="true">Tab</kbd>
             <span>
               {providerCandidates[0].verb} {providerCandidates[0].name}
@@ -144,7 +148,7 @@ export function SearchArea({
                 aria-label={`${provider.verb} ${provider.name}`}
                 onClick={() => onActivateProvider(provider)}
               >
-                <ProviderIcon providerId={provider.id} className="provider-candidate-icon" />
+                <ProviderIcon providerId={provider.id} provider={provider} className="provider-candidate-icon" />
                 <span>{provider.name}</span>
               </button>
             ))}

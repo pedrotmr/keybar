@@ -26,6 +26,10 @@ const {
   findSearchProvider,
   findSearchProviders,
   getSearchProviderSuggestions,
+  normalizeSearchProviderSettings,
+  detectProviderPrefixConflicts,
+  isValidProviderTemplate,
+  serializeSearchProviderSettings,
   parseProviderQuery,
   searchProviders,
 } = await server.ssrLoadModule('/src/utils/searchProviders.ts');
@@ -773,6 +777,28 @@ test('search ranking and navigation behavior', async () => {
     );
     assert.equal(floodedResults.length, 100, 'the ranked list still fills the result cap');
     assert.ok(floodedResults.includes('history-flood-0'), 'history still fills remaining slots beneath Google');
+    const disabledGoogleResults = searchItems(
+      [
+        {
+          id: 'bookmark-project-notes',
+          type: 'bookmark',
+          title: 'Archive of project notes',
+          subtitle: 'Bookmark',
+          icon: '☆',
+          url: 'https://example.com/notes',
+        },
+        ...historyFlood,
+      ],
+      'project notes',
+      false,
+      true,
+      searchProviders.filter((provider) => provider.id !== 'google'),
+    ).map((item) => item.id);
+    assert.equal(
+      disabledGoogleResults[0],
+      'bookmark-project-notes',
+      'a disabled Google fallback keeps a matching bookmark ahead of history results',
+    );
     assert.equal(
       findSearchProvider('YouTube')?.id,
       'youtube',
@@ -792,19 +818,48 @@ test('search ranking and navigation behavior', async () => {
     );
     assert.deepEqual(
       findSearchProviders('g').map((provider) => provider.id),
-      ['google', 'google-maps', 'chatgpt'],
-      'progressive prefix collisions remain visible to callers',
+      [
+        'google',
+        'google-maps',
+        'chatgpt',
+        'gemini',
+        'grok',
+        'google-shopping',
+        'github',
+        'gitlab',
+        'rubygems',
+        'go-packages',
+        'google-scholar',
+        'google-books',
+        'giphy',
+        'google-news',
+      ],
+      'the progressive g prefix returns the exact built-in candidate set',
     );
     assert.equal(findSearchProvider('g')?.id, 'google', 'an exact canonical prefix wins over an alias collision');
     assert.equal(parseProviderQuery('g weather')?.provider.id, 'google', 'canonical triggers resolve query collisions');
     for (const alias of ['yt', 'yo', 'you', 'yout', 'youtu', 'youtub', 'youtube']) {
       assert.equal(findSearchProvider(alias)?.id, 'youtube', `YouTube trigger prefix ${alias} is recognized`);
     }
-    for (const alias of ['ya', 'yah', 'yaho', 'yahoo']) {
+    assert.equal(findSearchProvider('ya'), null, 'the shared Yahoo and Yandex prefix remains ambiguous until selected');
+    assert.deepEqual(
+      findSearchProviders('ya').map((provider) => provider.id),
+      ['yahoo', 'yandex'],
+      'the shared Yahoo and Yandex candidates are both shown',
+    );
+    for (const alias of ['yah', 'yaho', 'yahoo']) {
       assert.equal(findSearchProvider(alias)?.id, 'yahoo', `Yahoo trigger prefix ${alias} is recognized`);
     }
     for (const alias of ['ch', 'cha', 'chat', 'gp', 'gpt', 'chatgpt']) {
-      assert.equal(findSearchProvider(alias)?.id, 'chatgpt', `ChatGPT trigger prefix ${alias} is recognized`);
+      assert.deepEqual(
+        findSearchProviders(alias).map((provider) => provider.id),
+        alias === 'ch'
+          ? ['chatgpt', 'mistral-le-chat', 'chrome-web-store']
+          : ['cha', 'chat'].includes(alias)
+            ? ['chatgpt', 'mistral-le-chat']
+            : ['chatgpt'],
+        `ChatGPT trigger prefix ${alias} returns the exact candidate set`,
+      );
     }
     for (const provider of searchProviders) {
       const aliases = [provider.prefix, ...provider.aliases, provider.name, ...provider.name.split(/\s+/)];
@@ -845,12 +900,38 @@ test('search ranking and navigation behavior', async () => {
     };
     const compoundMapsRegistry = [...searchProviders, googleMapsGo];
     for (const alias of ['gm', 'ma', 'map', 'maps', 'google maps']) {
+      const expectedCandidates = {
+        gm: ['google-maps'],
+        ma: [
+          'google-maps',
+          'mastodon',
+          'apple-maps',
+          'bing-maps',
+          'naver-map',
+          'baidu-maps',
+          'mapquest',
+          'maven-central',
+        ],
+        map: ['google-maps', 'apple-maps', 'bing-maps', 'naver-map', 'baidu-maps', 'mapquest'],
+        maps: ['google-maps', 'apple-maps', 'bing-maps', 'baidu-maps'],
+        'google maps': ['google-maps'],
+      }[alias];
+      assert.deepEqual(
+        findSearchProviders(alias, mapsRegistry).map((provider) => provider.id),
+        expectedCandidates,
+        `Google Maps trigger ${alias} returns the exact candidate set`,
+      );
       assert.equal(
-        findSearchProvider(alias, mapsRegistry)?.id,
-        'google-maps',
-        `Google Maps trigger ${alias} is recognized when registered`,
+        findSearchProvider(alias, mapsRegistry)?.id ?? null,
+        ['gm', 'ma', 'maps', 'google maps'].includes(alias) ? 'google-maps' : null,
+        `Google Maps trigger ${alias} keeps its unique or ambiguous resolution`,
       );
     }
+    assert.equal(
+      findSearchProvider('gm', mapsRegistry)?.id,
+      'google-maps',
+      'the dedicated Maps shortcut remains unambiguous',
+    );
     assert.equal(
       findProviderQueryMatch('Google Maps', mapsRegistry),
       null,
@@ -986,8 +1067,18 @@ test('search ranking and navigation behavior', async () => {
     );
     assert.deepEqual(
       findSearchProviders('ma', ambiguousMapsRegistry).map((provider) => provider.id),
-      ['google-maps', 'apple-maps'],
-      'an ambiguous map prefix exposes each registered candidate in registry order',
+      [
+        'google-maps',
+        'mastodon',
+        'apple-maps',
+        'bing-maps',
+        'naver-map',
+        'baidu-maps',
+        'mapquest',
+        'maven-central',
+        'apple-maps',
+      ],
+      'an ambiguous map prefix exposes the exact candidate set including the explicit duplicate test provider',
     );
     assert.equal(findProviderQueryMatch('ma lunch', mapsRegistry)?.query, 'lunch');
     assert.equal(
@@ -1060,8 +1151,8 @@ test('search ranking and navigation behavior', async () => {
     );
     assert.deepEqual(
       findProviderQueryMatch('t weather')?.providers.map((provider) => provider.id),
-      ['x'],
-      'a one-letter fragment can remain a provider suggestion',
+      ['x', 'twitch', 'tiktok', 'threads', 'tumblr', 'target', 'taobao'],
+      'a one-letter fragment returns the exact provider suggestion set',
     );
     assert.equal(
       searchItems([], 't weather')[0].url,
@@ -1070,8 +1161,17 @@ test('search ranking and navigation behavior', async () => {
     );
     assert.deepEqual(
       findProviderQueryMatch('c programming')?.providers.map((provider) => provider.id),
-      ['chatgpt', 'claude'],
-      'ambiguous partial triggers expose all matching providers',
+      [
+        'chatgpt',
+        'claude',
+        'c-c-c-c',
+        'microsoft-copilot',
+        'mistral-le-chat',
+        'crates-io',
+        'maven-central',
+        'chrome-web-store',
+      ],
+      'ambiguous partial triggers return the exact provider candidate set',
     );
     assert.equal(
       searchItems([], 'c programming')[0].id,
@@ -1248,6 +1348,127 @@ test('search ranking and navigation behavior', async () => {
       'tab mode never replaces no matches with an external search',
     );
   }
+});
+
+test('configurable search-provider catalog behavior', async () => {
+  assert.equal(isValidProviderTemplate('https://example.com/search?q=%s'), true, 'valid query templates are accepted');
+  assert.equal(isValidProviderTemplate('https://example.com/catalog'), true, 'homepage-only HTTP routes are accepted');
+  assert.equal(
+    isValidProviderTemplate('https://example.com:invalid/search?q=%s'),
+    false,
+    'invalid URL ports are rejected before saving a provider',
+  );
+  assert.equal(searchProviders.length, 107, 'the complete researched catalog is loaded, including existing providers');
+  assert.equal(
+    searchProviders.find((provider) => provider.id === 'google-maps')?.urlTemplate,
+    'https://www.google.com/maps/search/?api=1&query=%s',
+    'the production Maps route stays registered',
+  );
+  assert.equal(searchProviders.find((provider) => provider.id === 'github')?.iconAsset, 'github');
+  assert.equal(searchProviders.find((provider) => provider.id === 'bing')?.iconAsset, 'bing');
+  assert.equal(searchProviders.find((provider) => provider.id === 'grok')?.iconAsset, 'grok');
+
+  const google = searchProviders.find((provider) => provider.id === 'google');
+  assert.ok(google, 'the existing production Google provider remains in the catalog');
+  const configured = normalizeSearchProviderSettings({
+    providers: [
+      { ...google, enabled: false },
+      {
+        id: 'custom-example-search',
+        name: 'Example Search',
+        urlTemplate: 'https://example.com/search?q=%s',
+        prefixes: ['ex', 'example'],
+        enabled: true,
+      },
+    ],
+  });
+  assert.equal(
+    configured.find((provider) => provider.id === 'google')?.enabled,
+    false,
+    'built-in providers can be disabled without being removed',
+  );
+  assert.ok(
+    configured.some((provider) => provider.id === 'google'),
+    'disabled built-ins remain in settings',
+  );
+  const enabledProviders = configured.filter((provider) => provider.enabled);
+  assert.ok(
+    getSearchProviderSuggestions('g', enabledProviders).every((provider) => provider.id !== 'google'),
+    'disabled providers do not appear in Command Bar suggestions',
+  );
+  assert.equal(
+    searchItems([], 'g cats', false, true, enabledProviders).some((item) => item.type === 'search'),
+    false,
+    'disabling the Google fallback removes unmatched-query handoffs',
+  );
+  const custom = configured.find((provider) => provider.id === 'custom-example-search');
+  assert.equal(custom?.builtIn, false, 'custom providers are restored from settings');
+  const damagedSettings = normalizeSearchProviderSettings({
+    providers: [
+      { ...google, prefixes: [], prefix: 'g', aliases: [] },
+      { id: 'custom-no-prefix', name: 'Broken', urlTemplate: 'https://example.com?q=%s', prefixes: [] },
+    ],
+  });
+  assert.equal(
+    damagedSettings.find((provider) => provider.id === 'google')?.prefix,
+    google.prefix,
+    'empty built-in prefix overrides restore the catalog triggers',
+  );
+  assert.equal(
+    damagedSettings.some((provider) => provider.id === 'custom-no-prefix'),
+    false,
+    'custom providers without prefixes are discarded safely',
+  );
+  assert.equal(
+    serializeSearchProviderSettings(searchProviders).providers.length,
+    0,
+    'unchanged built-ins are not persisted as overrides',
+  );
+  assert.deepEqual(
+    serializeSearchProviderSettings([{ ...google, enabled: false }]).providers.map(({ id }) => id),
+    ['google'],
+    'only changed built-in providers are persisted',
+  );
+  assert.equal(
+    parseProviderQuery(
+      'ex cats',
+      configured.filter((provider) => provider.enabled),
+    )?.provider.id,
+    custom?.id,
+    'custom prefixes can route queries',
+  );
+  assert.equal(
+    parseProviderQuery(
+      'g cats',
+      configured.filter((provider) => provider.enabled),
+    ),
+    null,
+    'disabled providers cannot receive a query handoff',
+  );
+
+  const editedGoogle = { ...google, prefixes: ['web'], prefix: 'web', aliases: ['web'] };
+  assert.equal(
+    parseProviderQuery('web cats', [editedGoogle])?.provider.id,
+    google.id,
+    'prefix edits apply to the progressive trigger matcher',
+  );
+  const conflicts = detectProviderPrefixConflicts([
+    editedGoogle,
+    { ...custom, prefixes: ['website'], prefix: 'website', aliases: ['website'] },
+  ]);
+  assert.ok(
+    conflicts.some((conflict) => conflict.trigger === 'we'),
+    'conflicts include generated progressive-prefix overlaps',
+  );
+  assert.ok(
+    conflicts.some((conflict) => conflict.trigger === 'web'),
+    'conflicts include exact prefix overlaps',
+  );
+  assert.equal(
+    createProviderSearchItem(custom, 'a & b').url,
+    'https://example.com/search?q=a%20%26%20b',
+    'provider query URLs encode user input safely',
+  );
 });
 
 test('command availability and split-view behavior', async () => {

@@ -5,6 +5,8 @@ import { FontFamilySection } from './SettingsView/FontFamilySection/FontFamilySe
 import { PaletteSection } from './SettingsView/PaletteSection/PaletteSection';
 import { ShortcutSettingsRow } from './SettingsView/ShortcutSettingsRow/ShortcutSettingsRow';
 import { WindowModeSection } from './SettingsView/WindowModeSection/WindowModeSection';
+import { SearchProviderSection } from './SettingsView/SearchProviderSection';
+import type { SearchProviderDefinition } from '@/utils/searchProviders';
 
 interface SettingsViewProps {
   preferences: ThemePreferences;
@@ -12,9 +14,21 @@ interface SettingsViewProps {
   onManageShortcuts: () => void;
   onBack: () => void;
   viewRef: (node: HTMLElement | null) => void;
+  searchProviders: SearchProviderDefinition[];
+  onSearchProvidersChange: (providers: SearchProviderDefinition[]) => void;
+  searchProvidersReady: boolean;
 }
 
-export function SettingsView({ preferences, onChange, onManageShortcuts, onBack, viewRef }: SettingsViewProps) {
+export function SettingsView({
+  preferences,
+  onChange,
+  onManageShortcuts,
+  onBack,
+  viewRef,
+  searchProviders,
+  onSearchProvidersChange,
+  searchProvidersReady,
+}: SettingsViewProps) {
   return (
     <section ref={viewRef} className="settings-view" aria-labelledby="settings-title" tabIndex={-1}>
       <button
@@ -37,8 +51,8 @@ export function SettingsView({ preferences, onChange, onManageShortcuts, onBack,
         </svg>
       </button>
       <div className="settings-heading">
-        <h2 id="settings-title">Appearance</h2>
-        <p>Choose how the Command Bar and Tab Switcher look.</p>
+        <h2 id="settings-title">Settings</h2>
+        <p>Adjust the Command Bar appearance and search provider catalog.</p>
       </div>
 
       <ShortcutSettingsRow onManageShortcuts={onManageShortcuts} />
@@ -47,6 +61,11 @@ export function SettingsView({ preferences, onChange, onManageShortcuts, onBack,
       <FontFamilySection preferences={preferences} onChange={onChange} />
       <CommandBarSizeSection preferences={preferences} onChange={onChange} />
       <WindowModeSection preferences={preferences} onChange={onChange} />
+      <SearchProviderSection
+        providers={searchProviders}
+        onChange={onSearchProvidersChange}
+        providersReady={searchProvidersReady}
+      />
     </section>
   );
 }

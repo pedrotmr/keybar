@@ -12,11 +12,12 @@ export const providerAccentStyle = (provider: SearchProviderDefinition): CSSProp
 
 interface ProviderIconProps {
   providerId: string;
+  provider?: SearchProviderDefinition;
   className?: string;
 }
 
-export function ProviderIcon({ providerId, className = '' }: ProviderIconProps) {
-  const provider = getSearchProvider(providerId);
+export function ProviderIcon({ providerId, provider: providerOverride, className = '' }: ProviderIconProps) {
+  const provider = providerOverride ?? getSearchProvider(providerId);
 
   if (!provider) {
     return null;
@@ -24,7 +25,7 @@ export function ProviderIcon({ providerId, className = '' }: ProviderIconProps) 
 
   return (
     <span className={`provider-mark ${className}`.trim()} style={providerAccentStyle(provider)} aria-hidden="true">
-      <ProviderGlyph id={provider.iconAsset} />
+      <ProviderGlyph id={provider.iconAsset} label={provider.name} />
     </span>
   );
 }
