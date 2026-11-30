@@ -56,6 +56,8 @@ const overlayScrollContainerSelector =
 
 // Scroll libraries such as Lenis listen on the page for these events and cancel them.
 // The overlay keeps them to itself so the page never sees a scroll that started inside it.
+// A page listener in the capture phase on window or document still runs first.
+// If it stops the event, the overlay never sees it. If it cancels a touch scroll, the overlay has no fallback.
 const pageScrollEventTypes = ['wheel', 'touchstart', 'touchmove', 'touchend', 'touchcancel'] as const;
 
 const stopPageScrollHijack = (event: Event): void => {
