@@ -34,15 +34,24 @@
   --cc-bar-max-height: 520px;
   --cc-popup-width: 540px;
   --cc-search-height: 56px;
-  --cc-row-height: 42px;
-  --cc-row-pitch: calc(var(--cc-row-height) + 4px);
+  /* A result row is 10px padding above and below, a 1px border on each side and the 28px icon column. */
+  --cc-row-height: 50px;
+  --cc-row-spacing: 4px;
+  --cc-row-pitch: calc(var(--cc-row-height) + var(--cc-row-spacing));
   --cc-results-list-pad: 10px;
+  /*
+   * The space above the first row and below the last row sits on the scroll container's transparent borders,
+   * outside the scroll area. The scroll area holds whole row pitches only, so it always ends where a row starts.
+   * The last row's own spacing already sits inside the scroll area, so the bottom border is smaller.
+   */
+  --cc-results-end-gap: calc(var(--cc-results-list-pad) - var(--cc-row-spacing));
+  --cc-results-frame: calc(var(--cc-results-list-pad) + var(--cc-results-end-gap));
   /* Same visible row count for the empty expanded list and search results. */
   --cc-visible-result-rows: 7;
-  --cc-results-body-height: calc(
-    (var(--cc-results-list-pad) * 2) + (var(--cc-visible-result-rows) * var(--cc-row-pitch))
-  );
+  --cc-results-body-height: calc(var(--cc-results-frame) + (var(--cc-visible-result-rows) * var(--cc-row-pitch)));
   --cc-popup-height: calc(var(--cc-search-height) + var(--cc-results-body-height));
+  /* Chrome never makes an extension popup taller than this. */
+  --cc-popup-max-height: 600px;
   /* Room for an in-flow notice under a full results list without clipping. */
   --cc-notice-slot: 72px;
   /* Settings keeps the taller fixed shell so the form isn't cramped. */
@@ -169,6 +178,21 @@ html:has(.notice-container.is-visible):not(:has(.settings-view)),
 body:has(.notice-container.is-visible):not(:has(.settings-view)),
 #root:has(.notice-container.is-visible):not(:has(.settings-view)) {
   max-height: min(calc(var(--cc-popup-height) + var(--cc-notice-slot)), 100dvh);
+}
+
+/* Shrink the results to whole rows so the list and the notice both fit in Chrome's popup height limit. */
+.command-center:not(.is-overlay-surface):has(.notice-container.is-visible) .results-list-scroll {
+  max-height: min(
+    var(--cc-results-body-height),
+    calc(
+      round(
+          down,
+          var(--cc-popup-max-height) - var(--cc-search-height) - var(--cc-notice-slot) - var(--cc-results-frame),
+          var(--cc-row-pitch)
+        ) +
+        var(--cc-results-frame)
+    )
+  );
 }
 
 /* Compact empty locks height to the search row; unlock it so an error toast remains visible. */
@@ -570,6 +594,8 @@ kbd {
   height: auto;
   max-height: var(--cc-results-body-height);
   overflow: auto;
+  border-top: var(--cc-results-list-pad) solid transparent;
+  border-bottom: var(--cc-results-end-gap) solid transparent;
   overscroll-behavior: contain;
   scrollbar-color: var(--cc-border-strong) transparent;
   scrollbar-width: thin;
@@ -591,7 +617,7 @@ kbd {
 }
 .results-list {
   min-height: 0;
-  padding: var(--cc-results-list-pad);
+  padding: 0 var(--cc-results-list-pad);
 }
 .results-list-scroll:has(.results-list:empty) {
   display: none;
@@ -691,10 +717,10 @@ kbd {
 .result-row {
   position: relative;
   display: flex;
-  min-height: var(--cc-row-height);
+  height: var(--cc-row-height);
   align-items: center;
   gap: var(--cc-row-gap);
-  margin: 0 0 4px;
+  margin: 0 0 var(--cc-row-spacing);
   padding: 10px 12px;
   border: 1px solid transparent;
   border-radius: 9px;
@@ -1839,11 +1865,6 @@ mark {
   --cc-query-size: calc(18px * var(--cc-font-scale));
   --cc-title-size: calc(15px * var(--cc-font-scale));
   --cc-detail-size: calc(13px * var(--cc-font-scale));
-  --cc-row-height: 44px;
-  --cc-row-pitch: calc(var(--cc-row-height) + 4px);
-  --cc-results-body-height: calc(
-    (var(--cc-results-list-pad) * 2) + (var(--cc-visible-result-rows) * var(--cc-row-pitch))
-  );
   --cc-bar-available: min(var(--cc-bar-max-height), calc(100dvh - 48px));
   --cc-overlay-expanded-max-height: calc(var(--cc-search-height) + var(--cc-results-body-height) + 2px);
   width: min(var(--cc-bar-width), calc(100vw - 48px));
@@ -1877,7 +1898,22 @@ mark {
 }
 .command-center.is-overlay-surface .results-list-scroll {
   height: auto;
-  max-height: min(var(--cc-results-body-height), calc(var(--cc-bar-available) - var(--cc-search-height) - 2px));
+  /* A short window still shows whole rows only, and keeps room for a visible notice. */
+  max-height: min(
+    var(--cc-results-body-height),
+    calc(
+      round(
+          down,
+          var(--cc-bar-available) - var(--cc-search-height) - 2px - var(--cc-results-frame) -
+            var(--cc-results-notice-room, 0px),
+          var(--cc-row-pitch)
+        ) +
+        var(--cc-results-frame)
+    )
+  );
+}
+.command-center.is-overlay-surface:has(.notice-container.is-visible) {
+  --cc-results-notice-room: var(--cc-notice-slot);
 }
 .command-center.is-overlay-surface .settings-view {
   max-height: calc(var(--cc-bar-available) - 2px);

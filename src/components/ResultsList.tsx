@@ -64,13 +64,18 @@ export function ResultsList({
       return;
     }
 
-    const listBounds = scrollArea.getBoundingClientRect();
+    // The scroll area excludes the container's borders, and each row ends after its bottom margin.
+    // Aligning on those edges keeps whole rows in view.
+    const visibleTop = scrollArea.getBoundingClientRect().top + scrollArea.clientTop;
+    const visibleBottom = visibleTop + scrollArea.clientHeight;
     const selectedBounds = selected.getBoundingClientRect();
+    const selectedEnd =
+      selectedBounds.bottom + (Number.parseFloat(window.getComputedStyle(selected).marginBottom) || 0);
 
-    if (selectedBounds.top < listBounds.top) {
-      scrollArea.scrollTop -= listBounds.top - selectedBounds.top;
-    } else if (selectedBounds.bottom > listBounds.bottom) {
-      scrollArea.scrollTop += selectedBounds.bottom - listBounds.bottom;
+    if (selectedBounds.top < visibleTop) {
+      scrollArea.scrollTop -= visibleTop - selectedBounds.top;
+    } else if (selectedEnd > visibleBottom) {
+      scrollArea.scrollTop += selectedEnd - visibleBottom;
     }
   }, [items, keyboardNavigationVersion]);
 

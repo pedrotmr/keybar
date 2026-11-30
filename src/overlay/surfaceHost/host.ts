@@ -51,6 +51,87 @@ export const hideHost = (host: HTMLElement): void => {
   host.style.setProperty('display', 'none', 'important');
 };
 
+const overlayScrollContainerSelector =
+  '.results-list-scroll, .results-list, .tab-switcher-panel, .settings-view, .flow-dialog, .action-dock-menu';
+
+// Scroll libraries such as Lenis listen on the page for these events and cancel them.
+// The overlay keeps them to itself so the page never sees a scroll that started inside it.
+// A page listener in the capture phase on window or document still runs first.
+// If it stops the event, the overlay never sees it. If it cancels a touch scroll, the overlay has no fallback.
+const pageScrollEventTypes = ['wheel', 'touchstart', 'touchmove', 'touchend', 'touchcancel'] as const;
+
+const stopPageScrollHijack = (event: Event): void => {
+  event.stopPropagation();
+};
+
+const wheelDeltaInPixels = (delta: number, deltaMode: number, container: HTMLElement, horizontal: boolean): number => {
+  if (deltaMode === WheelEvent.DOM_DELTA_LINE) {
+    return delta * 16;
+  }
+
+  if (deltaMode === WheelEvent.DOM_DELTA_PAGE) {
+    return delta * (horizontal ? container.clientWidth : container.clientHeight);
+  }
+
+  return delta;
+};
+
+const scrollContainerBy = (container: HTMLElement, pixels: number, horizontal: boolean): void => {
+  container.scrollBy({ [horizontal ? 'left' : 'top']: pixels, behavior: 'instant' });
+};
+
+const routeOverlayWheel = (event: Event): void => {
+  const wheelEvent = event as WheelEvent;
+
+  if (wheelEvent.ctrlKey) {
+    return;
+  }
+
+  const horizontal = Math.abs(wheelEvent.deltaX) > Math.abs(wheelEvent.deltaY);
+  const delta = horizontal ? wheelEvent.deltaX : wheelEvent.deltaY;
+  let current = wheelEvent.target instanceof Element ? wheelEvent.target : null;
+
+  while (current) {
+    if (!(current instanceof HTMLElement)) {
+      current = current.parentElement;
+      continue;
+    }
+
+    if (current.matches('.tab-switcher-panel') && !horizontal) {
+      const extent = current.scrollWidth - current.clientWidth;
+
+      if (extent > 0) {
+        current.scrollLeft = Math.max(0, Math.min(extent, current.scrollLeft + delta));
+        wheelEvent.preventDefault();
+        return;
+      }
+    }
+
+    if (current.matches(overlayScrollContainerSelector)) {
+      const position = horizontal ? current.scrollLeft : current.scrollTop;
+      const extent = horizontal
+        ? current.scrollWidth - current.clientWidth
+        : current.scrollHeight - current.clientHeight;
+
+      const canScroll = delta < 0 ? position > 0 : position < extent - 1;
+
+      if (canScroll) {
+        // A page listener that runs before the overlay can cancel the native scroll.
+        // In that case the overlay scrolls the container itself.
+        if (wheelEvent.defaultPrevented) {
+          scrollContainerBy(current, wheelDeltaInPixels(delta, wheelEvent.deltaMode, current, horizontal), horizontal);
+        }
+
+        return;
+      }
+    }
+
+    current = current.parentElement;
+  }
+
+  wheelEvent.preventDefault();
+};
+
 export const createHost = (hostId: string, styles: string): CreatedOverlayHost => {
   const host = document.createElement('div');
   host.id = hostId;
@@ -107,56 +188,12 @@ export const createHost = (hostId: string, styles: string): CreatedOverlayHost =
   style.textContent = styles;
   const mountPoint = document.createElement('div');
   mountPoint.className = 'cc-extension-root';
-  shadowRoot.addEventListener(
-    'wheel',
-    (event) => {
-      const wheelEvent = event as WheelEvent;
+  shadowRoot.addEventListener('wheel', routeOverlayWheel, { capture: true, passive: false });
 
-      if (wheelEvent.ctrlKey) {
-        return;
-      }
+  for (const type of pageScrollEventTypes) {
+    shadowRoot.addEventListener(type, stopPageScrollHijack);
+  }
 
-      const target = wheelEvent.target instanceof Element ? wheelEvent.target : null;
-      const horizontal = Math.abs(wheelEvent.deltaX) > Math.abs(wheelEvent.deltaY);
-      const delta = horizontal ? wheelEvent.deltaX : wheelEvent.deltaY;
-      let current: Element | null = target;
-
-      while (current) {
-        if (current instanceof HTMLElement && current.matches('.tab-switcher-panel') && !horizontal) {
-          const extent = current.scrollWidth - current.clientWidth;
-
-          if (extent > 0) {
-            current.scrollLeft = Math.max(0, Math.min(extent, current.scrollLeft + delta));
-            wheelEvent.preventDefault();
-            return;
-          }
-        }
-
-        if (
-          current instanceof HTMLElement &&
-          current.matches(
-            '.results-list-scroll, .results-list, .tab-switcher-panel, .settings-view, .flow-dialog, .action-dock-menu',
-          )
-        ) {
-          const position = horizontal ? current.scrollLeft : current.scrollTop;
-          const extent = horizontal
-            ? current.scrollWidth - current.clientWidth
-            : current.scrollHeight - current.clientHeight;
-
-          const canScroll = delta < 0 ? position > 0 : position < extent - 1;
-
-          if (canScroll) {
-            return;
-          }
-        }
-
-        current = current.parentElement;
-      }
-
-      wheelEvent.preventDefault();
-    },
-    { capture: true, passive: false },
-  );
   shadowRoot.append(style, mountPoint);
 
   return { host, mountPoint };
