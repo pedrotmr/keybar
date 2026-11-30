@@ -1364,6 +1364,9 @@ test('configurable search-provider catalog behavior', async () => {
     'https://www.google.com/maps/search/?api=1&query=%s',
     'the production Maps route stays registered',
   );
+  assert.equal(searchProviders.find((provider) => provider.id === 'github')?.iconAsset, 'github');
+  assert.equal(searchProviders.find((provider) => provider.id === 'bing')?.iconAsset, 'bing');
+  assert.equal(searchProviders.find((provider) => provider.id === 'grok')?.iconAsset, 'grok');
 
   const google = searchProviders.find((provider) => provider.id === 'google');
   assert.ok(google, 'the existing production Google provider remains in the catalog');

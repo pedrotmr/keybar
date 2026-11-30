@@ -7,7 +7,40 @@ export interface SearchProviderAccent {
 }
 
 export type SearchProviderIconAsset =
-  'google' | 'google-maps' | 'youtube' | 'openai' | 'claude' | 'perplexity' | 'x' | 'yahoo' | 'fallback';
+  | 'google'
+  | 'google-maps'
+  | 'youtube'
+  | 'openai'
+  | 'claude'
+  | 'perplexity'
+  | 'x'
+  | 'yahoo'
+  | 'bing'
+  | 'duckduckgo'
+  | 'gemini'
+  | 'microsoft-copilot'
+  | 'grok'
+  | 'deepseek'
+  | 'twitch'
+  | 'tiktok'
+  | 'reddit'
+  | 'bluesky'
+  | 'threads'
+  | 'instagram'
+  | 'facebook'
+  | 'linkedin'
+  | 'pinterest'
+  | 'mastodon'
+  | 'ebay'
+  | 'aliexpress'
+  | 'github'
+  | 'gitlab'
+  | 'stackoverflow'
+  | 'npm'
+  | 'hugging-face'
+  | 'sourcegraph'
+  | 'spotify'
+  | 'fallback';
 
 export interface SearchProviderDefinition {
   id: string;
@@ -47,6 +80,34 @@ export interface ProviderQueryMatch {
 export const SEARCH_PROVIDER_SETTINGS_KEY = 'searchProviderSettings';
 
 const accent = (light: string, dark = light): SearchProviderAccent => ({ light, dark });
+
+const catalogProviderIcons: Record<string, SearchProviderIconAsset> = {
+  bing: 'bing',
+  duckduckgo: 'duckduckgo',
+  gemini: 'gemini',
+  'microsoft-copilot': 'microsoft-copilot',
+  grok: 'grok',
+  deepseek: 'deepseek',
+  twitch: 'twitch',
+  tiktok: 'tiktok',
+  reddit: 'reddit',
+  bluesky: 'bluesky',
+  threads: 'threads',
+  instagram: 'instagram',
+  facebook: 'facebook',
+  linkedin: 'linkedin',
+  pinterest: 'pinterest',
+  mastodon: 'mastodon',
+  ebay: 'ebay',
+  aliexpress: 'aliexpress',
+  github: 'github',
+  gitlab: 'gitlab',
+  'stack-overflow': 'stackoverflow',
+  npm: 'npm',
+  'hugging-face': 'hugging-face',
+  sourcegraph: 'sourcegraph',
+  spotify: 'spotify',
+};
 
 export const baseProvider = (
   id: string,
@@ -113,7 +174,16 @@ const readCatalogRows = (): SearchProviderDefinition[] => {
     const isAi = /\b(ai|chat|answer|copilot|gpt)\b/i.test(columns[0]);
 
     return [
-      baseProvider(id, name, prefixes, urlTemplate, `Search ${name}`, 'fallback', '#6b7280', isAi ? 'Ask' : 'Search'),
+      baseProvider(
+        id,
+        name,
+        prefixes,
+        urlTemplate,
+        `Search ${name}`,
+        catalogProviderIcons[id] ?? 'fallback',
+        '#6b7280',
+        isAi ? 'Ask' : 'Search',
+      ),
     ];
   });
 };
