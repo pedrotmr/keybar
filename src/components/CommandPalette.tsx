@@ -26,6 +26,7 @@ export function CommandPalette(props: CommandPaletteProps) {
         <SettingsView
           preferences={model.preferences}
           searchProviders={model.searchProviders}
+          searchProvidersReady={model.searchProvidersReady}
           onSearchProvidersChange={model.handleSearchProvidersChange}
           onChange={model.handleThemeChange}
           onBack={() => model.changeMode('commands')}

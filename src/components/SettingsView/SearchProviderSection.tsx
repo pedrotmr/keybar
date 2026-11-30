@@ -5,9 +5,10 @@ import type { SearchProviderDefinition } from '@/utils/searchProviders';
 interface SearchProviderSectionProps {
   providers: SearchProviderDefinition[];
   onChange: (providers: SearchProviderDefinition[]) => void;
+  providersReady: boolean;
 }
 
-export function SearchProviderSection({ providers, onChange }: SearchProviderSectionProps) {
+export function SearchProviderSection({ providers, onChange, providersReady }: SearchProviderSectionProps) {
   const [filter, setFilter] = useState('');
   const [providerDrafts, setProviderDrafts] = useState<Record<string, string>>({});
   const [newName, setNewName] = useState('');
@@ -112,7 +113,7 @@ export function SearchProviderSection({ providers, onChange }: SearchProviderSec
   };
 
   return (
-    <fieldset className="settings-group provider-settings">
+    <fieldset className="settings-group provider-settings" disabled={!providersReady}>
       <legend>Search providers</legend>
       <p className="provider-settings-intro">
         Choose which destinations appear in the Command Bar. Prefixes match progressively, so conflicts include shared
@@ -148,7 +149,7 @@ export function SearchProviderSection({ providers, onChange }: SearchProviderSec
                     checked={provider.enabled}
                     onChange={(event) => updateProvider(provider.id, { enabled: event.target.checked })}
                   />
-                  <span>{provider.enabled ? 'Enabled' : 'Disabled'}</span>
+                  <span>{provider.enabled ? `Disable ${provider.name}` : `Enable ${provider.name}`}</span>
                 </label>
                 <span className="provider-kind">{provider.builtIn ? 'Built in' : 'Custom'}</span>
               </div>

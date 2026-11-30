@@ -16,6 +16,7 @@ interface SettingsViewProps {
   viewRef: (node: HTMLElement | null) => void;
   searchProviders: SearchProviderDefinition[];
   onSearchProvidersChange: (providers: SearchProviderDefinition[]) => void;
+  searchProvidersReady: boolean;
 }
 
 export function SettingsView({
@@ -26,6 +27,7 @@ export function SettingsView({
   viewRef,
   searchProviders,
   onSearchProvidersChange,
+  searchProvidersReady,
 }: SettingsViewProps) {
   return (
     <section ref={viewRef} className="settings-view" aria-labelledby="settings-title" tabIndex={-1}>
@@ -59,7 +61,11 @@ export function SettingsView({
       <FontFamilySection preferences={preferences} onChange={onChange} />
       <CommandBarSizeSection preferences={preferences} onChange={onChange} />
       <WindowModeSection preferences={preferences} onChange={onChange} />
-      <SearchProviderSection providers={searchProviders} onChange={onSearchProvidersChange} />
+      <SearchProviderSection
+        providers={searchProviders}
+        onChange={onSearchProvidersChange}
+        providersReady={searchProvidersReady}
+      />
     </section>
   );
 }

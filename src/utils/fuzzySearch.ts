@@ -281,7 +281,19 @@ export const searchItems = (
   }
 
   const fallbackProvider = enabledProviders.find((provider) => provider.id === 'google');
-  if (!fallbackProvider) return rankItems(filteredItems, localQuery, 100);
+  if (!fallbackProvider) {
+    const nonHistory = rankItems(
+      filteredItems.filter((item) => item.type !== 'history'),
+      localQuery,
+      100,
+    );
+    const history = rankItems(
+      filteredItems.filter((item) => item.type === 'history'),
+      localQuery,
+      100 - nonHistory.length,
+    );
+    return [...nonHistory, ...history];
+  }
   const searchItem: PaletteItem = {
     id: `search-${fallbackProvider.id}`,
     title: `Search ${fallbackProvider.name} for “${normalized}”`,

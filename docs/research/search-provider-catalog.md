@@ -184,7 +184,7 @@ Several social platforms restrict search to signed-in users or return sparse res
 
 ## Alias collisions and trigger recommendations
 
-Generated prefixes are suggestions, not a final reserved namespace. Resolve duplicate aliases at selection time; do not silently assign a short prefix to whichever provider sorts first. These high-salience collisions already appear in this catalog:
+Generated prefixes are suggestions, not a final reserved namespace. Resolve duplicate aliases at selection time; do not silently assign a short prefix to whichever provider sorts first. Editing trigger prefixes does not remove conflicts generated from provider names. To remove name-derived overlaps such as Google and Google Maps, rename one provider or disable it in Settings. These high-salience collisions already appear in this catalog:
 
 | Alias/prefix family | Colliding providers | Safer approach |
 | --- | --- | --- |

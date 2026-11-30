@@ -307,8 +307,15 @@ const getUsablePrefixes = (value: unknown, fallback: string[]): string[] => {
   return prefixes.length ? prefixes : fallback;
 };
 
-export const isValidProviderTemplate = (template: unknown): template is string =>
-  typeof template === 'string' && /^https?:\/\//i.test(template.trim()) && !/[\r\n]/.test(template);
+export const isValidProviderTemplate = (template: unknown): template is string => {
+  if (typeof template !== 'string' || /[\r\n]/.test(template)) return false;
+  try {
+    const parsed = new URL(template.trim().replace(/%s/g, 'keybar-query'));
+    return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && Boolean(parsed.hostname);
+  } catch {
+    return false;
+  }
+};
 
 export const getSearchProvider = (
   id: string,

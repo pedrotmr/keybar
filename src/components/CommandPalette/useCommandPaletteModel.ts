@@ -63,6 +63,7 @@ export const useCommandPaletteModel = ({
   const [searchProviders, setSearchProviders] = useState<SearchProviderDefinition[]>(() =>
     normalizeSearchProviderSettings(undefined),
   );
+  const [searchProvidersReady, setSearchProvidersReady] = useState(false);
   const [scopeAnnouncement, setScopeAnnouncement] = useState('');
   const providerOriginQuery = useRef('');
 
@@ -88,21 +89,42 @@ export const useCommandPaletteModel = ({
 
   useEffect(() => {
     let cancelled = false;
+    let revision = 0;
     const storage = globalThis.chrome?.storage?.local;
     if (!storage) {
       setSearchProviders(normalizeSearchProviderSettings(undefined));
+      setSearchProvidersReady(true);
       return;
     }
+    const onProviderSettingsChanged = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+      if (area !== 'local' || !(SEARCH_PROVIDER_SETTINGS_KEY in changes)) return;
+      revision += 1;
+      const providers = normalizeSearchProviderSettings(changes[SEARCH_PROVIDER_SETTINGS_KEY].newValue);
+      setSearchProviders(providers);
+      setActiveProvider((active) =>
+        active ? (providers.find((provider) => provider.id === active.id && provider.enabled) ?? null) : null,
+      );
+      setSearchProvidersReady(true);
+    };
+    globalThis.chrome.storage.onChanged.addListener(onProviderSettingsChanged);
+    const initialRevision = revision;
     void storage
       .get(SEARCH_PROVIDER_SETTINGS_KEY)
       .then((stored) => {
-        if (!cancelled) setSearchProviders(normalizeSearchProviderSettings(stored[SEARCH_PROVIDER_SETTINGS_KEY]));
+        if (!cancelled && initialRevision === revision) {
+          setSearchProviders(normalizeSearchProviderSettings(stored[SEARCH_PROVIDER_SETTINGS_KEY]));
+          setSearchProvidersReady(true);
+        }
       })
       .catch(() => {
-        if (!cancelled) setSearchProviders(normalizeSearchProviderSettings(undefined));
+        if (!cancelled && initialRevision === revision) {
+          setSearchProviders(normalizeSearchProviderSettings(undefined));
+          setSearchProvidersReady(true);
+        }
       });
     return () => {
       cancelled = true;
+      globalThis.chrome.storage.onChanged.removeListener(onProviderSettingsChanged);
     };
   }, []);
 
@@ -333,7 +355,7 @@ export const useCommandPaletteModel = ({
   }, [mode, query, permissions, localDataLoaded, localDataLoading]);
 
   const providerQueryMatch = useMemo(() => {
-    if (mode !== 'commands' || activeProvider) {
+    if (!searchProvidersReady || mode !== 'commands' || activeProvider) {
       return null;
     }
 
@@ -341,10 +363,10 @@ export const useCommandPaletteModel = ({
       query,
       searchProviders.filter((provider) => provider.enabled),
     );
-  }, [mode, query, activeProvider, searchProviders]);
+  }, [mode, query, activeProvider, searchProviders, searchProvidersReady]);
 
   const providerCandidates = useMemo(() => {
-    if (mode !== 'commands' || activeProvider) {
+    if (!searchProvidersReady || mode !== 'commands' || activeProvider) {
       return [];
     }
 
@@ -356,7 +378,7 @@ export const useCommandPaletteModel = ({
       query,
       searchProviders.filter((provider) => provider.enabled),
     );
-  }, [mode, query, activeProvider, providerQueryMatch, searchProviders]);
+  }, [mode, query, activeProvider, providerQueryMatch, searchProviders, searchProvidersReady]);
 
   const providerCandidate = providerCandidates.length === 1 ? providerCandidates[0] : null;
   const isStandaloneCanonicalProviderShortcut = Boolean(
@@ -384,17 +406,21 @@ export const useCommandPaletteModel = ({
     const start = performance.now();
     const allowFallback = !localDataLoading && !isStandaloneCanonicalProviderShortcut;
     const searchableItems = !query.trim() && mode === 'commands' ? initialItems : sourceItems;
-    const found = findPaletteResults(activeProvider, query, mode, searchableItems, allowFallback, searchProviders);
+    const found = findPaletteResults(
+      activeProvider,
+      query,
+      mode,
+      searchableItems,
+      allowFallback,
+      searchProvidersReady ? searchProviders : [],
+    );
 
     if (
       savedSearchPrompt &&
       !activeProvider &&
       (!isStandaloneCanonicalProviderShortcut ||
         Boolean(providerQueryMatch?.query || providerQueryMatch?.preserveFullQueryFallback)) &&
-      !parseProviderQuery(
-        query,
-        searchProviders.filter((provider) => provider.enabled),
-      ) &&
+      !parseProviderQuery(query, searchProvidersReady ? searchProviders.filter((provider) => provider.enabled) : []) &&
       !normalizeNavigationUrl(query)
     ) {
       // Permission discovery must not take over the selected result or Enter action.
@@ -412,6 +438,7 @@ export const useCommandPaletteModel = ({
   }, [
     sourceItems,
     searchProviders,
+    searchProvidersReady,
     initialItems,
     query,
     mode,
@@ -764,6 +791,12 @@ export const useCommandPaletteModel = ({
   };
 
   const activateProvider = (provider: SearchProviderDefinition, nextQuery = ''): void => {
+    if (
+      !searchProvidersReady ||
+      !provider.enabled ||
+      !searchProviders.some((item) => item.id === provider.id && item.enabled)
+    )
+      return;
     providerOriginQuery.current = query;
     setActiveProvider(provider);
     setScopeAnnouncement(`Switched to ${provider.name} search. Type a query to search.`);
@@ -1378,7 +1411,11 @@ export const useCommandPaletteModel = ({
   };
 
   const handleSearchProvidersChange = (providers: SearchProviderDefinition[]): void => {
+    if (!searchProvidersReady) return;
     setSearchProviders(providers);
+    setActiveProvider((active) =>
+      active ? (providers.find((provider) => provider.id === active.id && provider.enabled) ?? null) : null,
+    );
     void globalThis.chrome?.storage?.local
       ?.set({ [SEARCH_PROVIDER_SETTINGS_KEY]: serializeSearchProviderSettings(providers) })
       .catch(() => {
@@ -1485,6 +1522,7 @@ export const useCommandPaletteModel = ({
     surface,
     preferences,
     searchProviders,
+    searchProvidersReady,
     handleSearchProvidersChange,
     query,
     highlightQuery,

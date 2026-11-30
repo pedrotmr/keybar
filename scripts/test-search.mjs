@@ -28,6 +28,7 @@ const {
   getSearchProviderSuggestions,
   normalizeSearchProviderSettings,
   detectProviderPrefixConflicts,
+  isValidProviderTemplate,
   serializeSearchProviderSettings,
   parseProviderQuery,
   searchProviders,
@@ -776,6 +777,28 @@ test('search ranking and navigation behavior', async () => {
     );
     assert.equal(floodedResults.length, 100, 'the ranked list still fills the result cap');
     assert.ok(floodedResults.includes('history-flood-0'), 'history still fills remaining slots beneath Google');
+    const disabledGoogleResults = searchItems(
+      [
+        {
+          id: 'bookmark-project-notes',
+          type: 'bookmark',
+          title: 'Archive of project notes',
+          subtitle: 'Bookmark',
+          icon: '☆',
+          url: 'https://example.com/notes',
+        },
+        ...historyFlood,
+      ],
+      'project notes',
+      false,
+      true,
+      searchProviders.filter((provider) => provider.id !== 'google'),
+    ).map((item) => item.id);
+    assert.equal(
+      disabledGoogleResults[0],
+      'bookmark-project-notes',
+      'a disabled Google fallback keeps a matching bookmark ahead of history results',
+    );
     assert.equal(
       findSearchProvider('YouTube')?.id,
       'youtube',
@@ -1328,6 +1351,13 @@ test('search ranking and navigation behavior', async () => {
 });
 
 test('configurable search-provider catalog behavior', async () => {
+  assert.equal(isValidProviderTemplate('https://example.com/search?q=%s'), true, 'valid query templates are accepted');
+  assert.equal(isValidProviderTemplate('https://example.com/catalog'), true, 'homepage-only HTTP routes are accepted');
+  assert.equal(
+    isValidProviderTemplate('https://example.com:invalid/search?q=%s'),
+    false,
+    'invalid URL ports are rejected before saving a provider',
+  );
   assert.equal(searchProviders.length, 107, 'the complete researched catalog is loaded, including existing providers');
   assert.equal(
     searchProviders.find((provider) => provider.id === 'google-maps')?.urlTemplate,
