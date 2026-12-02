@@ -35,6 +35,7 @@ test('reliability contracts', { timeout: 15000 }, async (t) => {
     const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
     tabs[0].url = 'chrome://extensions/';
     tabs[0].lastAccessed = 300;
+    tabs[1].lastAccessed = 500;
     tabs[2].lastAccessed = 200;
     chrome.commands.onCommand.emit('open-tab-switcher', structuredClone(tabs[0]));
     await settle();

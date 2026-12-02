@@ -523,7 +523,7 @@ const openCommandCenter = async (
     // Native Chrome pages continue to use the extension action popup for Command Mode.
     // On other pages, the Tab Switcher shortcut falls back to switching to the previous tab.
     if (mode === 'tabs' && !isOverlayPage(tab.url)) {
-      return fromShortcut ? switchToPreviousTab(tab) : false;
+      return fromShortcut ? await switchToPreviousTab(tab) : false;
     }
 
     // Install the tiny release listener before the heavier Tab Switcher bundle.
