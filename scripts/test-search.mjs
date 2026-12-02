@@ -2449,7 +2449,12 @@ test('background message and command contracts', async () => {
     const commandListener = globalThis.chrome.commands.onCommand.listeners[0];
     commandListener('open-tab-switcher', activeBackgroundTab);
     await new Promise((resolve) => setTimeout(resolve, 0));
-    assert.deepEqual(actionCalls, [], 'the Tab Switcher shortcut has no effect on Chrome-native pages');
+    assert.deepEqual(actionCalls, [], 'the Tab Switcher shortcut does not open a popup on Chrome-native pages');
+    assert.deepEqual(
+      privilegedMutations.splice(0),
+      [[9, { active: true }]],
+      'the Tab Switcher shortcut on Chrome-native pages switches to the previous tab',
+    );
     assert.equal(
       sessionStore.nextPaletteMode,
       undefined,
