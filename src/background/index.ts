@@ -6,6 +6,7 @@ import { isTabInSplitView } from '@/utils/splitViews';
 import { TAB_GROUP_ID_NONE } from '@/utils/chromeApiConstants';
 import { bulkCloseTabIds } from '@/utils/bulkClose';
 import { isOverlayPage } from '@/utils/pageSupport';
+import { selectPreviousTab } from '@/utils/previousTab';
 import { OverlayTabRegistry } from '@/utils/overlayTabRegistry';
 import { TabPreviewCache, type TabPreviewRecord } from '@/utils/tabPreviewCache';
 import { writePopupLaunchIntent } from '@/utils/popupLaunchIntent';
@@ -481,6 +482,22 @@ const getConfiguredTabSwitcherReleaseKey = async (): Promise<TabSwitcherReleaseK
   }
 };
 
+const switchToPreviousTab = async (current: chrome.tabs.Tab): Promise<boolean> => {
+  if (current.id === undefined || current.windowId === undefined) {
+    return false;
+  }
+
+  const tabs = await chrome.tabs.query({ windowId: current.windowId });
+  const previous = selectPreviousTab(tabs, current.id);
+
+  if (previous?.id === undefined) {
+    return false;
+  }
+
+  await chrome.tabs.update(previous.id, { active: true });
+  return true;
+};
+
 const openCommandCenter = async (
   mode: 'commands' | 'tabs',
   requestedTabId?: number,
@@ -504,8 +521,9 @@ const openCommandCenter = async (
 
     // The Tab Switcher only runs on pages where the isolated overlay can be injected.
     // Native Chrome pages continue to use the extension action popup for Command Mode.
+    // On other pages, the Tab Switcher shortcut falls back to switching to the previous tab.
     if (mode === 'tabs' && !isOverlayPage(tab.url)) {
-      return false;
+      return fromShortcut ? switchToPreviousTab(tab) : false;
     }
 
     // Install the tiny release listener before the heavier Tab Switcher bundle.

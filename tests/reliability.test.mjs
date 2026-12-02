@@ -31,6 +31,15 @@ test('reliability contracts', { timeout: 15000 }, async (t) => {
     await assert.rejects(sendBackground('tabs:activate', { tabId: 999 }), /No tab with id/);
     assert.equal((await sendBackground('tabs:current')).id, 1);
   });
+  await t.test('Tab Switcher shortcut on a native page switches to the previous tab in the window', async () => {
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
+    tabs[0].url = 'chrome://extensions/';
+    tabs[0].lastAccessed = 300;
+    tabs[2].lastAccessed = 200;
+    chrome.commands.onCommand.emit('open-tab-switcher', structuredClone(tabs[0]));
+    await settle();
+    assert.equal(tabs.find((tab) => tab.id === 3).active, true);
+  });
   await t.test('extension update reconfigures the action for existing tabs', async () => {
     tabs.push({
       id: 4,

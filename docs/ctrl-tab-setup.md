@@ -8,6 +8,8 @@ Quit Chrome completely and back up the profile's `Preferences` file before editi
 - **Windows:** `windows:Ctrl+A` → `windows:Ctrl+Tab` in `%LOCALAPPDATA%\Google\Chrome\User Data\Default\Preferences`.
 - **Linux:** `linux:Ctrl+A` → `linux:Ctrl+Tab` in `~/.config/google-chrome/Default/Preferences`.
 
+On pages where the tab switcher cannot run, such as `chrome://` pages and local `file://` pages, Control+Tab switches to the previously used tab in the current window instead. Pressing it again toggles between the last two tabs.
+
 Save the file and reopen Chrome. Change only Keybar's binding, including a matching copy under `account_values`. If Control+Tab is already assigned, stop. Updates or sync may reset this setup. Undo it at `chrome://extensions/shortcuts`.
 
 References: [Chrome Commands API](https://developer.chrome.com/docs/extensions/reference/api/commands), [Quick Tab Switch setup](https://chromewebstore.google.com/detail/quick-tab-switch/jceaicinopjaoknlhdfdjileacogogep).
