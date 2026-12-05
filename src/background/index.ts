@@ -584,12 +584,18 @@ const switchToOverlayTab = async (
   excluded.add(currentId);
 
   const tabs = await chrome.tabs.query({ windowId });
+  const fallbackTab = isRootHop ? selectPreviousTab(tabs, currentId) : undefined;
   const candidates = tabs
     .filter((tab) => tab.id !== undefined && !excluded.has(tab.id) && isOverlayPage(tab.url) && !tab.discarded)
     .sort((a, b) => (b.lastAccessed ?? 0) - (a.lastAccessed ?? 0));
 
   if (!candidates.length) {
-    return isRootHop ? switchToPreviousTab(current) : false;
+    if (!isRootHop || fallbackTab?.id === undefined) {
+      return false;
+    }
+
+    await chrome.tabs.update(fallbackTab.id, { active: true });
+    return true;
   }
 
   if (isRootHop) {
@@ -622,7 +628,15 @@ const switchToOverlayTab = async (
 
   if (isRootHop) {
     tabSwitcherNativeHopWindows.delete(windowId);
-    return switchToPreviousTab(current);
+
+    if (fallbackTab?.id !== undefined) {
+      try {
+        await chrome.tabs.update(fallbackTab.id, { active: true });
+        return true;
+      } catch {
+        return switchToPreviousTab(current);
+      }
+    }
   }
 
   return false;
