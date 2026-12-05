@@ -40,6 +40,7 @@ export type SearchProviderIconAsset =
   | 'hugging-face'
   | 'sourcegraph'
   | 'spotify'
+  | 'chrome-web-store'
   | 'fallback';
 
 export interface SearchProviderDefinition {
@@ -107,6 +108,7 @@ const catalogProviderIcons: Record<string, SearchProviderIconAsset> = {
   'hugging-face': 'hugging-face',
   sourcegraph: 'sourcegraph',
   spotify: 'spotify',
+  'chrome-web-store': 'chrome-web-store',
 };
 
 export const baseProvider = (
