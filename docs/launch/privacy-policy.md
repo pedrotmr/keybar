@@ -1,6 +1,6 @@
 # Keybar Privacy Policy
 
-**Last updated: November 20, 2026**
+**Last updated: December 5, 2026**
 
 Keybar is a keyboard-first command palette for Chrome. It reads and processes browser information locally to provide tab search, browser commands, and optional saved-page search. The extension does not send this information to its developer. It has no analytics or background network requests.
 

@@ -439,10 +439,11 @@ export const useTabSwitcherModel = ({
 
     const cycles = cycleVersion - previousCycleVersion.current;
     previousCycleVersion.current = cycleVersion;
-    const nextIndex = (((selectedIndex + cycles) % tabs.length) + tabs.length) % tabs.length;
+    const nextIndex = (((selectedIndexRef.current + cycles) % tabs.length) + tabs.length) % tabs.length;
+    selectedIndexRef.current = nextIndex;
     selectedTabRef.current = tabs[nextIndex];
     setSelectedIndex(nextIndex);
-  }, [cycleVersion, selectedIndex, tabs]);
+  }, [cycleVersion, tabs]);
 
   const listLabel = 'Most recently used tabs in this window';
 

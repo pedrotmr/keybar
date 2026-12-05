@@ -346,7 +346,9 @@ const buildTabSwitcherSnapshot = async (
           )
           .slice(0, 5);
 
-  const previews = await getTabPreviews(recentTabs.flatMap((tab) => (tab.id === undefined ? [] : [tab.id])));
+  const previews = await getTabPreviews(recentTabs.flatMap((tab) => (tab.id === undefined ? [] : [tab.id]))).catch(
+    () => ({}) as Record<number, string>,
+  );
 
   return {
     tabs: recentTabs.map((tab) => ({
@@ -594,8 +596,6 @@ const switchToOverlayTab = async (
     tabSwitcherNativeHopWindows.add(windowId);
   }
 
-  let activatedAnyHost = false;
-
   for (const host of candidates) {
     const hostId = host.id;
 
@@ -607,7 +607,6 @@ const switchToOverlayTab = async (
 
     try {
       await chrome.tabs.update(hostId, { active: true });
-      activatedAnyHost = true;
     } catch {
       continue;
     }
@@ -623,13 +622,10 @@ const switchToOverlayTab = async (
 
   if (isRootHop) {
     tabSwitcherNativeHopWindows.delete(windowId);
-
-    if (!activatedAnyHost) {
-      return switchToPreviousTab(current);
-    }
+    return switchToPreviousTab(current);
   }
 
-  return activatedAnyHost;
+  return false;
 };
 
 const openCommandCenter = async (
@@ -711,6 +707,7 @@ const openCommandCenter = async (
       if (liveSurface) {
         const pendingCycles = launch.pendingCycles;
         tabSwitcherOpeningWindows.delete(windowId);
+        tabSwitcherNativeHopWindows.delete(windowId);
         if (rejectQueuedTabSwitcherLaunch) {
           if (pendingCycles) {
             await cycleTabSwitcher(tab.id, windowId, liveSurface, pendingCycles);

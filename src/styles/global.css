@@ -2259,8 +2259,8 @@ mark {
   .cc-overlay-stage .tab-switcher-panel {
     width: min(var(--tab-switcher-panel-width, 1440px), calc(100vw - 24px));
     min-height: 128px;
-    gap: 3px;
-    padding: 6px;
+    gap: 8px;
+    padding: 12px 14px;
   }
   .cc-overlay-stage .tab-card {
     grid-template-rows: minmax(0, 1fr) 22px;
