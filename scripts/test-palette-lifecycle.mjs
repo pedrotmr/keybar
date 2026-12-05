@@ -727,10 +727,9 @@ test('command palette lifecycle', async () => {
     assert.match(css, /\.result-row\.has-actions\.is-actions-visible\s*\{[^}]*padding-inline-end:\s*48px/);
     assert.match(css, /\.result-row\s*\{[^}]*padding-inline-end 160ms ease-out/);
     assert.match(css, /\.tab-switcher-panel\s*\{[^}]*display:\s*flex;[^}]*overflow-x:\s*auto;/);
-    assert.match(
-      css,
-      /\.tab-card\.is-selected \.tab-card-title\s*\{[^}]*overflow-wrap:\s*anywhere;[^}]*white-space:\s*normal;[^}]*-webkit-line-clamp:\s*2;/,
-    );
+    assert.match(css, /\.tab-card\s*\{[^}]*grid-template-rows:\s*minmax\(0,\s*1fr\)\s*25px;/);
+    assert.match(css, /\.tab-card-title\s*\{[^}]*text-overflow:\s*ellipsis;[^}]*white-space:\s*nowrap;/);
+    assert.doesNotMatch(css, /\.tab-card\.is-selected \.tab-card-title\s*\{/);
     console.log(
       'Palette lifecycle passed: stale snapshots, repeated Enter/retry, group toggles, permission revocation, keyboard search/navigation/selection/back/close, scope announcements, listbox actions, focus and display CSS, subscription cleanup.',
     );
