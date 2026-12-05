@@ -38,13 +38,17 @@ export const tabHost = (tab: ManagedTab): string => {
 };
 
 const isLoopbackHost = (hostname: string): boolean => {
-  return (
-    hostname === 'localhost' ||
-    hostname.endsWith('.localhost') ||
-    hostname === '127.0.0.1' ||
-    hostname === '0.0.0.0' ||
-    hostname === '[::1]'
-  );
+  if (hostname === 'localhost' || hostname.endsWith('.localhost') || hostname === '0.0.0.0' || hostname === '[::1]') {
+    return true;
+  }
+
+  const ipv4Parts = hostname.split('.');
+
+  if (ipv4Parts.length !== 4 || ipv4Parts[0] !== '127') {
+    return false;
+  }
+
+  return ipv4Parts.every((part) => /^\d{1,3}$/.test(part) && Number(part) <= 255);
 };
 
 const fileBaseName = (pathname: string): string => {
@@ -81,7 +85,7 @@ export const tabPreviewMeta = (tab: ManagedTab): TabPreviewMeta => {
 
   if (
     hostname === 'chromewebstore.google.com' ||
-    (hostname === 'chrome.google.com' && parsed.pathname.startsWith('/webstore'))
+    (hostname === 'chrome.google.com' && (parsed.pathname === '/webstore' || parsed.pathname.startsWith('/webstore/')))
   ) {
     return { kind: 'web-store', label: 'Chrome Web Store' };
   }
@@ -109,7 +113,7 @@ export const tabPreviewMeta = (tab: ManagedTab): TabPreviewMeta => {
       case 'flags':
         return { kind: 'flags', label: 'Experiments' };
       default:
-        return { kind: 'chrome', label: hostname ? `chrome://${hostname}` : 'Browser page' };
+        return { kind: 'chrome', label: hostname ? `${protocol}//${hostname}` : 'Browser page' };
     }
   }
 

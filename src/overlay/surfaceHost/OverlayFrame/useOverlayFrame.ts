@@ -37,6 +37,7 @@ export const useOverlayFrame = (controller: SurfaceController): OverlayFrameStat
   const isOpenRef = useRef(false);
   const openRequestVersion = useRef(0);
   const themeLoadedRef = useRef(false);
+  const themeVersionRef = useRef(0);
 
   const closeSurface = () => {
     controller.bridge.closeHandler?.(false);
@@ -57,6 +58,7 @@ export const useOverlayFrame = (controller: SurfaceController): OverlayFrameStat
         return;
       }
 
+      themeVersionRef.current += 1;
       themeLoadedRef.current = true;
       setTheme(normalizeThemePreferences(changes[themePreferencesStorageKey].newValue ?? defaultThemePreferences));
     };
@@ -127,12 +129,15 @@ export const useOverlayFrame = (controller: SurfaceController): OverlayFrameStat
         return;
       }
 
+      const readThemeVersion = themeVersionRef.current;
+
       void chrome.storage.local
         .get(themePreferencesStorageKey)
         .then((values) => {
-          themeLoadedRef.current = true;
-          const nextTheme = normalizeThemePreferences(values[themePreferencesStorageKey] ?? defaultThemePreferences);
-          setTheme(nextTheme);
+          if (readThemeVersion === themeVersionRef.current) {
+            themeLoadedRef.current = true;
+            setTheme(normalizeThemePreferences(values[themePreferencesStorageKey] ?? defaultThemePreferences));
+          }
 
           if (!isOpenRef.current || requestVersion !== openRequestVersion.current) {
             return;

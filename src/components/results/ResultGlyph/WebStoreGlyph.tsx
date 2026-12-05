@@ -1,11 +1,11 @@
 import { useId } from 'react';
 
-const BAG_PATH = 'M31 21h58v47a3 3 0 0 1-3 3H34a3 3 0 0 1-3-3Z';
+const BAG_PATH = 'M31 21h58v59a3 3 0 0 1-3 3H34a3 3 0 0 1-3-3Z';
 
 export function WebStoreGlyph() {
   const clipId = useId();
   return (
-    <svg viewBox="31 21 58 50" aria-hidden="true">
+    <svg viewBox="31 21 58 62" aria-hidden="true">
       <defs>
         <clipPath id={clipId}>
           <path d={BAG_PATH} />

@@ -340,7 +340,8 @@ const buildTabSwitcherSnapshot = async (
           .filter((tab) => tab.windowId === targetWindowId)
           .sort(
             (a, b) =>
-              Number(b.id === currentTabId || b.active) - Number(a.id === currentTabId || a.active) ||
+              Number(b.id === currentTabId) - Number(a.id === currentTabId) ||
+              Number(b.active) - Number(a.active) ||
               (b.lastAccessed ?? 0) - (a.lastAccessed ?? 0),
           )
           .slice(0, 5);
@@ -568,37 +569,67 @@ const switchToOverlayTab = async (
   current: chrome.tabs.Tab,
   openedAt: number,
   rejectQueuedTabSwitcherLaunch: boolean,
+  excludedTabIds?: Set<number>,
 ): Promise<boolean> => {
   const { id: currentId, windowId } = current;
+  const isRootHop = excludedTabIds === undefined;
 
-  if (currentId === undefined || windowId === undefined || tabSwitcherNativeHopWindows.has(windowId)) {
+  if (currentId === undefined || windowId === undefined || (isRootHop && tabSwitcherNativeHopWindows.has(windowId))) {
     return false;
   }
 
+  const excluded = excludedTabIds ?? new Set<number>();
+  excluded.add(currentId);
+
   const tabs = await chrome.tabs.query({ windowId });
-  const host = selectPreviousTab(
-    tabs.filter((tab) => isOverlayPage(tab.url) && !tab.discarded),
-    currentId,
-  );
+  const candidates = tabs
+    .filter((tab) => tab.id !== undefined && !excluded.has(tab.id) && isOverlayPage(tab.url) && !tab.discarded)
+    .sort((a, b) => (b.lastAccessed ?? 0) - (a.lastAccessed ?? 0));
 
-  if (host?.id === undefined) {
-    return switchToPreviousTab(current);
+  if (!candidates.length) {
+    return isRootHop ? switchToPreviousTab(current) : false;
   }
 
-  tabSwitcherNativeHopWindows.add(windowId);
+  if (isRootHop) {
+    tabSwitcherNativeHopWindows.add(windowId);
+  }
 
-  try {
-    await chrome.tabs.update(host.id, { active: true });
+  let activatedAnyHost = false;
 
-    if (await openCommandCenter('tabs', host.id, true, undefined, openedAt, rejectQueuedTabSwitcherLaunch)) {
-      return true;
+  for (const host of candidates) {
+    const hostId = host.id;
+
+    if (hostId === undefined) {
+      continue;
     }
-  } catch {
-    // The tab is already active, so the switch itself still happened.
+
+    excluded.add(hostId);
+
+    try {
+      await chrome.tabs.update(hostId, { active: true });
+      activatedAnyHost = true;
+    } catch {
+      continue;
+    }
+
+    try {
+      if (await openCommandCenter('tabs', hostId, true, undefined, openedAt, rejectQueuedTabSwitcherLaunch)) {
+        return true;
+      }
+    } catch {
+      // Try the next eligible tab if opening the overlay on this host fails.
+    }
   }
 
-  tabSwitcherNativeHopWindows.delete(windowId);
-  return true;
+  if (isRootHop) {
+    tabSwitcherNativeHopWindows.delete(windowId);
+
+    if (!activatedAnyHost) {
+      return switchToPreviousTab(current);
+    }
+  }
+
+  return activatedAnyHost;
 };
 
 const openCommandCenter = async (
@@ -864,17 +895,6 @@ const captureTabPreview = async (
   }
 
   const previewGeneration = tabPreviewCache.captureGeneration();
-  const now = Date.now();
-
-  if (now - (tabPreviewCaptureAt.get(windowId) ?? 0) < 650) {
-    return;
-  }
-
-  tabPreviewCaptureAt.set(windowId, now);
-
-  // Begin the capture while the active tab still holds any temporary activeTab grant.
-  const capturePromise = chrome.tabs.captureVisibleTab(windowId, { format: 'jpeg', quality: 40 }).catch(() => null);
-
   const [activeTab] = await chrome.tabs.query({ active: true, windowId });
   const url = activeTab?.url;
 
@@ -888,7 +908,18 @@ const captureTabPreview = async (
     return;
   }
 
-  const rawDataUrl = await capturePromise;
+  const now = Date.now();
+  const elapsed = now - (tabPreviewCaptureAt.get(windowId) ?? 0);
+
+  if (elapsed < 650) {
+    // Defer instead of dropping so a load-complete or activation capture after a recent one still runs.
+    scheduleTabPreviewCapture(tabId, windowId, url, 650 - elapsed + 20);
+    return;
+  }
+
+  tabPreviewCaptureAt.set(windowId, now);
+
+  const rawDataUrl = await chrome.tabs.captureVisibleTab(windowId, { format: 'jpeg', quality: 40 }).catch(() => null);
 
   if (!rawDataUrl) {
     return;

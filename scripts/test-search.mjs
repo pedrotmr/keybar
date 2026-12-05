@@ -2377,8 +2377,11 @@ test('background message and command contracts', async () => {
           id === activeBackgroundTab.id
             ? activeBackgroundTab
             : { id, url: 'https://example.test/old', title: 'Old title', windowId: 1, index: 0 },
-        sendMessage: async (_tabId, message) => {
-          if (message.action === 'overlay:open') return overlayOpenResponse;
+        sendMessage: async (tabId, message) => {
+          if (message.action === 'overlay:open') {
+            actionCalls.push({ type: 'overlayOpen', tabId, mode: message.mode });
+            return overlayOpenResponse;
+          }
           if (message.action === 'overlay:surface-status') return { open: false };
           return undefined;
         },
@@ -2454,9 +2457,14 @@ test('background message and command contracts', async () => {
       'the Tab Switcher shortcut does not open a popup on Chrome-native pages',
     );
     assert.deepEqual(
+      actionCalls.filter((call) => call.type === 'overlayOpen'),
+      [{ type: 'overlayOpen', tabId: 9, mode: 'tabs' }],
+      'the Tab Switcher shortcut on Chrome-native pages sends overlay:open to the previous injectable tab',
+    );
+    assert.deepEqual(
       actionCalls.filter((call) => call.type === 'setPopup').map(({ tabId, popup }) => ({ tabId, popup })),
       [{ tabId: 9, popup: '' }],
-      'the Tab Switcher shortcut on Chrome-native pages opens the overlay on the previous injectable tab',
+      'the Tab Switcher shortcut on Chrome-native pages clears the popup on the previous injectable tab',
     );
     assert.deepEqual(
       privilegedMutations.splice(0),

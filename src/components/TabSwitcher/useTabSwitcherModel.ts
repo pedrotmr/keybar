@@ -69,6 +69,9 @@ export const useTabSwitcherModel = ({
   const activationInFlightRef = useRef(false);
   const windowIdRef = useRef<number | undefined>(initialSnapshot?.windowId ?? undefined);
   const switcherShownRef = useRef(false);
+  const switcherShownReadyRef = useRef(false);
+  const userNavigatedRef = useRef(false);
+  const selectedIndexRef = useRef(seededSelectedIndex);
 
   const selectedTab = tabs[selectedIndex];
   const activeDescendant = selectedTab?.id === undefined ? undefined : optionId(selectedTab.id);
@@ -113,8 +116,10 @@ export const useTabSwitcherModel = ({
     }
 
     setMessage('');
+    userNavigatedRef.current = true;
 
     const nextIndex = (index + tabs.length) % tabs.length;
+    selectedIndexRef.current = nextIndex;
     selectedTabRef.current = tabs[nextIndex];
     setSelectedIndex(nextIndex);
   };
@@ -215,8 +220,9 @@ export const useTabSwitcherModel = ({
   }, [hasTabs, surface]);
 
   useLayoutEffect(() => {
+    selectedIndexRef.current = selectedIndex;
     selectedTabRef.current = selectedTab;
-  }, [selectedTab]);
+  }, [selectedIndex, selectedTab]);
 
   useLayoutEffect(() => {
     const panel = listboxRef.current;
@@ -229,15 +235,19 @@ export const useTabSwitcherModel = ({
     const keepSelectedCardVisible = () => {
       // offsetLeft/offsetWidth stay in layout coordinates while the opening
       // animation applies a transform to the panel and its ancestors.
-      const cardLeft = selectedCard.offsetLeft;
-      const cardRight = cardLeft + selectedCard.offsetWidth;
+      // Reserve horizontal inset for the selected card's magnification scale (1.045x)
+      // and focus ring so the scaled card stays fully inside the scroll viewport.
+      const magnificationInset = Math.ceil(selectedCard.offsetWidth * 0.03) + 4;
+      const cardLeft = selectedCard.offsetLeft - magnificationInset;
+      const cardRight = selectedCard.offsetLeft + selectedCard.offsetWidth + magnificationInset;
+      const maxScroll = Math.max(0, panel.scrollWidth - panel.clientWidth);
       const viewportLeft = panel.scrollLeft;
       const viewportRight = viewportLeft + panel.clientWidth;
 
       if (cardLeft < viewportLeft) {
-        panel.scrollLeft = cardLeft;
+        panel.scrollLeft = Math.max(0, cardLeft);
       } else if (cardRight > viewportRight) {
-        panel.scrollLeft = cardRight - panel.clientWidth;
+        panel.scrollLeft = Math.min(maxScroll, cardRight - panel.clientWidth);
       }
     };
 
@@ -282,7 +292,10 @@ export const useTabSwitcherModel = ({
 
       event.preventDefault();
       modifierReleasedRef.current = true;
-      activateAfterShortcutRef.current(selectedTabRef.current);
+
+      if (switcherShownReadyRef.current) {
+        activateAfterShortcutRef.current(selectedTabRef.current);
+      }
     };
 
     window.addEventListener('keyup', onKeyUp, true);
@@ -300,43 +313,40 @@ export const useTabSwitcherModel = ({
       const seededWindowId = seeded.windowId ?? undefined;
       windowIdRef.current = seededWindowId;
       switcherShownRef.current = true;
-
-      if (modifierReleasedRef.current) {
-        activateAfterShortcutRef.current(selectedTabRef.current);
-      }
+      switcherShownReadyRef.current = false;
 
       void sendBackground('tabs:switcher-shown', {
         windowId: seededWindowId,
         surface,
       })
-        .then(async (opened) => {
+        .catch(() => ({ pendingCycles: 0, startAtCurrent: seeded.startAtCurrent }))
+        .then((opened) => {
           if (!mounted) {
             switcherShownRef.current = false;
-            await sendBackground('tabs:switcher-hidden', { windowId: windowIdRef.current }).catch(() => undefined);
             return;
           }
 
-          const pendingCycles =
-            Math.max(0, Number(opened.pendingCycles ?? 0)) +
-            Math.max(0, cycleVersionRef.current - previousCycleVersion.current);
+          const queuedCycles = Math.max(0, Number(opened.pendingCycles ?? 0));
+          const unconsumedLiveCycles = Math.max(0, cycleVersionRef.current - previousCycleVersion.current);
           previousCycleVersion.current = cycleVersionRef.current;
 
-          if (pendingCycles > 0 && seeded.tabs.length > 0) {
-            const firstIndex = computeInitialSelectedIndex(
-              seeded.tabs,
-              seeded.currentTabId,
-              Boolean(opened.startAtCurrent ?? seeded.startAtCurrent),
-            );
-            const nextIndex = (firstIndex + pendingCycles) % seeded.tabs.length;
-            selectedTabRef.current = seeded.tabs[nextIndex];
-            setSelectedIndex(nextIndex);
+          if (seeded.tabs.length > 0 && !userNavigatedRef.current) {
+            const totalOffset = queuedCycles + unconsumedLiveCycles;
+
+            if (totalOffset > 0) {
+              const nextIndex = (selectedIndexRef.current + totalOffset) % seeded.tabs.length;
+              selectedIndexRef.current = nextIndex;
+              selectedTabRef.current = seeded.tabs[nextIndex];
+              setSelectedIndex(nextIndex);
+            }
           }
+
+          switcherShownReadyRef.current = true;
 
           if (modifierReleasedRef.current) {
             activateAfterShortcutRef.current(selectedTabRef.current);
           }
-        })
-        .catch(() => undefined);
+        });
 
       return () => {
         mounted = false;
@@ -364,7 +374,6 @@ export const useTabSwitcherModel = ({
 
         if (!mounted) {
           switcherShownRef.current = false;
-          await sendBackground('tabs:switcher-hidden', { windowId: windowIdRef.current }).catch(() => undefined);
           return;
         }
 
@@ -376,9 +385,11 @@ export const useTabSwitcherModel = ({
 
         previousCycleVersion.current = cycleVersionRef.current;
         const nextIndex = recentTabs.length ? (firstIndex + pendingCycles) % recentTabs.length : 0;
+        selectedIndexRef.current = nextIndex;
         selectedTabRef.current = recentTabs[nextIndex];
         setTabs(recentTabs);
         setSelectedIndex(nextIndex);
+        switcherShownReadyRef.current = true;
 
         if (modifierReleasedRef.current) {
           activateAfterShortcutRef.current(recentTabs[nextIndex]);
@@ -461,6 +472,8 @@ export const useTabSwitcherModel = ({
     if (!previous || Math.hypot(event.clientX - previous.x, event.clientY - previous.y) > 2) {
       if (selectedIndex !== index) {
         setMessage('');
+        userNavigatedRef.current = true;
+        selectedIndexRef.current = index;
         selectedTabRef.current = tab;
         setSelectedIndex(index);
       }
