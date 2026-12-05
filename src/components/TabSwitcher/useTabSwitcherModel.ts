@@ -14,8 +14,22 @@ import { wasTabSwitcherModifierReleasedAfter } from '@/utils/tabSwitcherKeyRelea
 import { optionId } from './helpers';
 import type { TabSwitcherProps } from './types';
 
+const computeInitialSelectedIndex = (tabs: ManagedTab[], currentId: number | null, startAtCurrent: boolean): number => {
+  if (!tabs.length) {
+    return 0;
+  }
+
+  if (startAtCurrent) {
+    return 0;
+  }
+
+  const previousTabIndex = tabs.findIndex((tab) => tab.id !== currentId);
+  return previousTabIndex >= 0 ? previousTabIndex : 0;
+};
+
 export const useTabSwitcherModel = ({
   onClose,
+  initialSnapshot = null,
   autoSwitchOnRelease = false,
   openedAt = 0,
   modifierReleasedAtOpen = false,
@@ -23,12 +37,21 @@ export const useTabSwitcherModel = ({
   surface = 'popup',
   cycleVersion = 0,
 }: TabSwitcherProps) => {
+  const initialSnapshotRef = useRef(initialSnapshot);
+  const seededTabs = initialSnapshot?.tabs ?? [];
+  const seededCurrentId = initialSnapshot?.currentTabId ?? null;
+  const seededSelectedIndex = computeInitialSelectedIndex(
+    seededTabs,
+    seededCurrentId,
+    Boolean(initialSnapshot?.startAtCurrent),
+  );
+
   const onCloseRef = useRef(onClose);
-  const [tabs, setTabs] = useState<ManagedTab[]>([]);
-  const [selectedIndex, setSelectedIndex] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const [tabs, setTabs] = useState<ManagedTab[]>(seededTabs);
+  const [selectedIndex, setSelectedIndex] = useState(seededSelectedIndex);
+  const [loading, setLoading] = useState(!initialSnapshot);
   const [message, setMessage] = useState('');
-  const [currentTabId, setCurrentTabId] = useState<number | null>(null);
+  const [currentTabId, setCurrentTabId] = useState<number | null>(seededCurrentId);
 
   const listboxRef = useRef<HTMLDivElement>(null);
   const stateRef = useRef<HTMLParagraphElement>(null);
@@ -36,22 +59,22 @@ export const useTabSwitcherModel = ({
 
   const previousCycleVersion = useRef(cycleVersion);
   const cycleVersionRef = useRef(cycleVersion);
-  const selectedTabRef = useRef<ManagedTab | undefined>(undefined);
+  const selectedTabRef = useRef<ManagedTab | undefined>(seededTabs[seededSelectedIndex]);
 
-  const currentTabIdRef = useRef<number | null>(null);
+  const currentTabIdRef = useRef<number | null>(seededCurrentId);
   const modifierReleasedRef = useRef(false);
   const autoActivationAttemptedRef = useRef(false);
   const activateAfterShortcutRef = useRef<(tab: ManagedTab | undefined) => void>(() => undefined);
 
   const activationInFlightRef = useRef(false);
-  const windowIdRef = useRef<number | undefined>(undefined);
+  const windowIdRef = useRef<number | undefined>(initialSnapshot?.windowId ?? undefined);
   const switcherShownRef = useRef(false);
 
   const selectedTab = tabs[selectedIndex];
   const activeDescendant = selectedTab?.id === undefined ? undefined : optionId(selectedTab.id);
   const stateMessage = message || (loading ? 'Loading recent tabs…' : 'No recent tabs are available.');
   const cardCount = Math.max(1, tabs.length);
-  const panelWidth = cardCount * 278 + (cardCount - 1) * 7 + 22;
+  const panelWidth = cardCount * 278 + (cardCount - 1) * 10 + 34;
   const hasTabs = tabs.length > 0;
 
   const hideSwitcher = (): void => {
@@ -271,6 +294,57 @@ export const useTabSwitcherModel = ({
     const handlePageHide = () => hideSwitcher();
     window.addEventListener('pagehide', handlePageHide);
 
+    const seeded = initialSnapshotRef.current;
+
+    if (seeded) {
+      const seededWindowId = seeded.windowId ?? undefined;
+      windowIdRef.current = seededWindowId;
+      switcherShownRef.current = true;
+
+      if (modifierReleasedRef.current) {
+        activateAfterShortcutRef.current(selectedTabRef.current);
+      }
+
+      void sendBackground('tabs:switcher-shown', {
+        windowId: seededWindowId,
+        surface,
+      })
+        .then(async (opened) => {
+          if (!mounted) {
+            switcherShownRef.current = false;
+            await sendBackground('tabs:switcher-hidden', { windowId: windowIdRef.current }).catch(() => undefined);
+            return;
+          }
+
+          const pendingCycles =
+            Math.max(0, Number(opened.pendingCycles ?? 0)) +
+            Math.max(0, cycleVersionRef.current - previousCycleVersion.current);
+          previousCycleVersion.current = cycleVersionRef.current;
+
+          if (pendingCycles > 0 && seeded.tabs.length > 0) {
+            const firstIndex = computeInitialSelectedIndex(
+              seeded.tabs,
+              seeded.currentTabId,
+              Boolean(opened.startAtCurrent ?? seeded.startAtCurrent),
+            );
+            const nextIndex = (firstIndex + pendingCycles) % seeded.tabs.length;
+            selectedTabRef.current = seeded.tabs[nextIndex];
+            setSelectedIndex(nextIndex);
+          }
+
+          if (modifierReleasedRef.current) {
+            activateAfterShortcutRef.current(selectedTabRef.current);
+          }
+        })
+        .catch(() => undefined);
+
+      return () => {
+        mounted = false;
+        window.removeEventListener('pagehide', handlePageHide);
+        hideSwitcher();
+      };
+    }
+
     void Promise.all([sendBackground('tabs:recent'), sendBackground('tabs:current')])
       .then(async ([recentTabs, current]) => {
         if (!mounted) {
@@ -286,7 +360,7 @@ export const useTabSwitcherModel = ({
         const opened = await sendBackground('tabs:switcher-shown', {
           windowId: current?.windowId,
           surface,
-        }).catch(() => ({ pendingCycles: 0 }));
+        }).catch(() => ({ pendingCycles: 0, startAtCurrent: false }));
 
         if (!mounted) {
           switcherShownRef.current = false;
@@ -294,8 +368,8 @@ export const useTabSwitcherModel = ({
           return;
         }
 
-        const previousTabIndex = recentTabs.findIndex((tab) => tab.id !== currentId);
-        const firstIndex = previousTabIndex >= 0 ? previousTabIndex : 0;
+        // After a hop from a native page the current tab is already the one the user wants.
+        const firstIndex = computeInitialSelectedIndex(recentTabs, currentId, Boolean(opened.startAtCurrent));
         const pendingCycles =
           Math.max(0, Number(opened.pendingCycles ?? 0)) +
           Math.max(0, cycleVersionRef.current - previousCycleVersion.current);

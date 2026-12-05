@@ -4,7 +4,7 @@ import type { ThemePreferences } from '@/types';
 import { loadProductFontForPage } from '@/utils/installProductFont';
 import { wasTabSwitcherModifierReleasedAfter } from '@/utils/tabSwitcherKeyRelease';
 import type { TabSwitcherReleaseKey } from '@/utils/tabSwitcherKeyRelease';
-import type { PaletteTabsSnapshot } from '@/utils/paletteTabsSnapshot';
+import type { PaletteTabsSnapshot, TabSwitcherSnapshot } from '@/utils/paletteTabsSnapshot';
 import { hideHost, setPageInert, showHost } from '../host';
 import type { SurfaceController } from '../types';
 
@@ -18,6 +18,7 @@ interface OverlayFrameState {
   releaseKey: TabSwitcherReleaseKey | null;
   cycleVersion: number;
   tabsSnapshot: PaletteTabsSnapshot | null;
+  switcherSnapshot: TabSwitcherSnapshot | null;
 }
 
 export const useOverlayFrame = (controller: SurfaceController): OverlayFrameState => {
@@ -31,9 +32,11 @@ export const useOverlayFrame = (controller: SurfaceController): OverlayFrameStat
   const [releaseKey, setReleaseKey] = useState<TabSwitcherReleaseKey | null>(null);
   const [cycleVersion, setCycleVersion] = useState(0);
   const [tabsSnapshot, setTabsSnapshot] = useState<PaletteTabsSnapshot | null>(null);
+  const [switcherSnapshot, setSwitcherSnapshot] = useState<TabSwitcherSnapshot | null>(null);
 
   const isOpenRef = useRef(false);
   const openRequestVersion = useRef(0);
+  const themeLoadedRef = useRef(false);
 
   const closeSurface = () => {
     controller.bridge.closeHandler?.(false);
@@ -54,6 +57,7 @@ export const useOverlayFrame = (controller: SurfaceController): OverlayFrameStat
         return;
       }
 
+      themeLoadedRef.current = true;
       setTheme(normalizeThemePreferences(changes[themePreferencesStorageKey].newValue ?? defaultThemePreferences));
     };
 
@@ -94,6 +98,8 @@ export const useOverlayFrame = (controller: SurfaceController): OverlayFrameStat
       setReleaseKey(requestReleaseKey);
       setTabsSnapshot(controller.bridge.pendingTabsSnapshot);
       controller.bridge.pendingTabsSnapshot = null;
+      setSwitcherSnapshot(controller.bridge.pendingSwitcherSnapshot);
+      controller.bridge.pendingSwitcherSnapshot = null;
       setModifierReleasedAtOpen(
         shouldAutoSwitchOnRelease && wasTabSwitcherModifierReleasedAfter(launchTime, requestReleaseKey),
       );
@@ -115,14 +121,23 @@ export const useOverlayFrame = (controller: SurfaceController): OverlayFrameStat
       controller.focusTargetPreservedUntil = 0;
       showHost(controller.host);
       setPageInert(controller, true);
+
+      if (themeLoadedRef.current) {
+        setIsOpen(true);
+        return;
+      }
+
       void chrome.storage.local
         .get(themePreferencesStorageKey)
         .then((values) => {
+          themeLoadedRef.current = true;
+          const nextTheme = normalizeThemePreferences(values[themePreferencesStorageKey] ?? defaultThemePreferences);
+          setTheme(nextTheme);
+
           if (!isOpenRef.current || requestVersion !== openRequestVersion.current) {
             return;
           }
 
-          setTheme(normalizeThemePreferences(values[themePreferencesStorageKey] ?? defaultThemePreferences));
           setIsOpen(true);
         })
         .catch(() => {
@@ -214,5 +229,6 @@ export const useOverlayFrame = (controller: SurfaceController): OverlayFrameStat
     releaseKey,
     cycleVersion,
     tabsSnapshot,
+    switcherSnapshot,
   };
 };

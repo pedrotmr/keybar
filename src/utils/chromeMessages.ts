@@ -75,7 +75,10 @@ interface SwitcherShownRequest {
 }
 
 interface TabSwitcherMessages {
-  'tabs:switcher-shown': { request: SwitcherShownRequest; response: { pendingCycles: number } };
+  'tabs:switcher-shown': {
+    request: SwitcherShownRequest;
+    response: { pendingCycles: number; startAtCurrent?: boolean };
+  };
   'tabs:switcher-hidden': { request: { windowId?: number }; response: boolean };
   'tabs:recent-previews': { request: { tabIds: number[] }; response: Record<number, string> };
   'tabs:close-confirmed': { request: CloseConfirmedRequest; response: boolean };

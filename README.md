@@ -6,7 +6,7 @@ Keybar is a keyboard-first command surface for Chrome, built with React, TypeScr
 
 - On a regular web page, click the Keybar action or use an assigned shortcut to open the compact, centered Command Bar overlay. The manifest suggests **Ctrl+T** (Windows/Linux) / **Cmd+T** (macOS), which Chrome also uses to open a new tab; Chrome shortcuts take priority over extension commands, so that suggestion may remain unassigned. Choose another shortcut at `chrome://extensions/shortcuts`. See [Chrome's commands API](https://developer.chrome.com/docs/extensions/reference/api/commands) and [keyboard shortcuts](https://support.google.com/chrome/answer/157179?hl=en).
 - On Chrome and extension pages, the same action opens the extension popup because Chrome does not allow injected overlays on those pages.
-- Open the separate Tab Switcher with **Control+A** on regular web pages, including macOS. It has no button in the Command Bar; on Chrome, extension, or local `file://` pages, its shortcut switches to the previously used tab in the current window instead.
+- Open the separate Tab Switcher with **Control+A** on regular web pages, including macOS. It has no button in the Command Bar; on Chrome, extension, or local `file://` pages, its shortcut switches to the most recent regular web page in the current window and opens the Tab Switcher there. If the window has no such page, it switches to the previously used tab instead.
 - Use **↑ / ↓** and **Enter** in the Command Bar. In the Tab Switcher, use **← / →** or **↑ / ↓** to cycle, then **Enter** to switch. **Escape** closes either surface. Chrome lets users change both shortcuts at `chrome://extensions/shortcuts`.
 
 ## First time using Keybar

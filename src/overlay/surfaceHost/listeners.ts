@@ -1,6 +1,6 @@
 import type { PaletteMode } from '@/types';
 import { wasCommandPaletteEscapeHandled } from '@/utils/escapeEvents';
-import { isPaletteTabsSnapshot } from '@/utils/paletteTabsSnapshot';
+import { isPaletteTabsSnapshot, isTabSwitcherSnapshot } from '@/utils/paletteTabsSnapshot';
 import { isTabSwitcherModifierKey } from '@/utils/tabSwitcherKeyRelease';
 import { hideHost, setPageInert, showHost } from './host';
 import type { OpenRequest, SurfaceController } from './types';
@@ -73,6 +73,7 @@ export const attachOverlayListeners = (controller: SurfaceController, mountPoint
       candidateReleaseKey && isTabSwitcherModifierKey(candidateReleaseKey) ? candidateReleaseKey : null;
 
     bridge.pendingTabsSnapshot = isPaletteTabsSnapshot(message.tabsSnapshot) ? message.tabsSnapshot : null;
+    bridge.pendingSwitcherSnapshot = isTabSwitcherSnapshot(message.switcherSnapshot) ? message.switcherSnapshot : null;
 
     if (bridge.openHandler) {
       bridge.openHandler(Boolean(message.autoSwitchOnRelease), openedAt, releaseKey);
