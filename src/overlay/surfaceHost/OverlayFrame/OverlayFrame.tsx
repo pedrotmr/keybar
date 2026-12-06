@@ -21,6 +21,7 @@ export function OverlayFrame({ controller, renderSurface }: OverlayFrameProps) {
     releaseKey,
     cycleVersion,
     tabsSnapshot,
+    switcherSnapshot,
   } = useOverlayFrame(controller);
 
   useLayoutEffect(() => {
@@ -44,6 +45,7 @@ export function OverlayFrame({ controller, renderSurface }: OverlayFrameProps) {
         themeRoot: controller.host,
         onClose: closeSurface,
         tabsSnapshot,
+        switcherSnapshot,
         autoSwitchOnRelease,
         openedAt,
         modifierReleasedAtOpen,

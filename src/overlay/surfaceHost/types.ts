@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import type { Root } from 'react-dom/client';
 import type { ThemePreferences } from '@/types';
-import type { PaletteTabsSnapshot } from '@/utils/paletteTabsSnapshot';
+import type { PaletteTabsSnapshot, TabSwitcherSnapshot } from '@/utils/paletteTabsSnapshot';
 import type { TabSwitcherReleaseKey } from '@/utils/tabSwitcherKeyRelease';
 
 export type OverlaySurface = 'commands' | 'tabs';
@@ -11,6 +11,7 @@ interface SurfaceThemeActions {
   themeRoot: HTMLElement;
   onClose: () => void;
   tabsSnapshot: PaletteTabsSnapshot | null;
+  switcherSnapshot: TabSwitcherSnapshot | null;
 }
 
 interface SurfaceActivationState {
@@ -66,6 +67,7 @@ interface SurfacePendingState {
   pendingOpenedAt: number;
   pendingReleaseKey: TabSwitcherReleaseKey | null;
   pendingTabsSnapshot: PaletteTabsSnapshot | null;
+  pendingSwitcherSnapshot: TabSwitcherSnapshot | null;
   pendingClose: boolean;
   pendingSwitching: boolean;
   pendingCycles: number;
@@ -82,6 +84,7 @@ export interface OpenRequest {
   releaseKey?: TabSwitcherReleaseKey | null;
   cycles?: number;
   tabsSnapshot?: PaletteTabsSnapshot | null;
+  switcherSnapshot?: TabSwitcherSnapshot | null;
 }
 
 export interface CreatedOverlayHost {

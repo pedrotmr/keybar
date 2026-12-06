@@ -6,9 +6,10 @@ import styleText from '@/styles/global.css?inline';
 mountOverlaySurface(
   'tabs',
   styleText,
-  ({ onClose, autoSwitchOnRelease, openedAt, modifierReleasedAtOpen, releaseKey, cycleVersion }) =>
+  ({ onClose, switcherSnapshot, autoSwitchOnRelease, openedAt, modifierReleasedAtOpen, releaseKey, cycleVersion }) =>
     createElement(TabSwitcher, {
       onClose,
+      initialSnapshot: switcherSnapshot,
       autoSwitchOnRelease,
       openedAt,
       modifierReleasedAtOpen,

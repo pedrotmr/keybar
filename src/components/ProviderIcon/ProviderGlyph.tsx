@@ -36,6 +36,7 @@ import npmLogo from '@/assets/provider-icons/npm.svg?url&no-inline';
 import huggingFaceLogo from '@/assets/provider-icons/hugging-face.svg?url&no-inline';
 import sourcegraphLogo from '@/assets/provider-icons/sourcegraph.svg?url&no-inline';
 import spotifyLogo from '@/assets/provider-icons/spotify.svg?url&no-inline';
+import { WebStoreGlyph } from '@/components/results/ResultGlyph/WebStoreGlyph';
 import type { SearchProviderIconAsset } from '@/utils/searchProviders';
 
 type ThemeLogos = { light: string; dark: string };
@@ -76,6 +77,7 @@ const logos: Record<SearchProviderIconAsset, ProviderLogo> = {
   'hugging-face': huggingFaceLogo,
   sourcegraph: sourcegraphLogo,
   spotify: spotifyLogo,
+  'chrome-web-store': null,
   fallback: null,
 };
 
@@ -91,6 +93,10 @@ function ProviderLogoImage({ src, className }: { src: string; className?: string
 }
 
 export function ProviderGlyph({ id, label }: ProviderGlyphProps) {
+  if (id === 'chrome-web-store') {
+    return <WebStoreGlyph />;
+  }
+
   const logo = logos[id];
 
   if (typeof logo === 'string') {

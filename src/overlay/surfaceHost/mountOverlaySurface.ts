@@ -30,6 +30,7 @@ export const mountOverlaySurface = (surface: OverlaySurface, styles: string, ren
     pendingOpenedAt: 0,
     pendingReleaseKey: null,
     pendingTabsSnapshot: null,
+    pendingSwitcherSnapshot: null,
     pendingClose: false,
     pendingSwitching: false,
     pendingCycles: 0,

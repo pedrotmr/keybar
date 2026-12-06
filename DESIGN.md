@@ -53,7 +53,7 @@ Page overlays mount in a closed Shadow DOM inside a browser top-layer popover. E
 
 Use no backdrop blur. Keep the short surface entrance subtle, and respect `prefers-reduced-motion`. Avoid layout animations, staggered results, and perpetual motion. Browser page rendering can be GPU-heavy; opening and typing must stay responsive under load.
 
-Chrome exposes a screenshot of the visible tab through the user's temporary `activeTab` access. After the user explicitly opens the Command Bar or Tab Switcher on a regular web page, start one capture without waiting for it before showing the interface. Cache at most five previews in session storage and clear one when its tab navigates or closes. Chrome does not provide screenshots for every background tab without broader site access, so other cards use the favicon-and-host fallback. Preview capture is throttled and never uploaded.
+Chrome exposes a screenshot of the visible tab for regular HTTP(S) pages. Keybar captures a downscaled preview on tab activation, when an active tab finishes loading, or when the Command Bar or Tab Switcher opens, without waiting for the capture before showing the interface. Cache at most five previews in session storage and clear one when its tab navigates or closes. Non-capturable pages (such as Chrome-native pages, local files, and the Chrome Web Store) and uncaptured tabs use custom icons or the favicon-and-host fallback. Preview capture is throttled and never uploaded.
 
 ## Accessibility
 

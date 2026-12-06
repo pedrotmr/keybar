@@ -19,6 +19,7 @@ import {
   isPaletteTabsSnapshot,
   PALETTE_TABS_SNAPSHOT_KEY,
   type PaletteTabsSnapshot,
+  type TabSwitcherSnapshot,
 } from '@/utils/paletteTabsSnapshot';
 import artifacts from '../../extension-artifacts.json';
 import {
@@ -40,6 +41,8 @@ const ACTIVATION_BENCHMARK_WINDOW_IDS_KEY = 'activationBenchmarkFixtureWindowIds
 const ACTIVATION_BENCHMARK_PLACEHOLDER_TAB_IDS_KEY = 'activationBenchmarkFixturePlaceholderTabIds';
 
 const MAX_TAB_PREVIEWS = 5;
+const TAB_PREVIEW_MAX_WIDTH = 480;
+const TAB_PREVIEW_JPEG_QUALITY = 0.65;
 const TAB_SWITCHER_OPENING_TIMEOUT_MS = 5000;
 
 const ownExtensionUrlPrefix = chrome.runtime.getURL('');
@@ -223,7 +226,10 @@ setTabNamesChangeNotifier(() => {
 const tabSwitcherOpenWindows = new Set<number>();
 const tabSwitcherSurfaceByWindow = new Map<number, 'overlay' | 'popup'>();
 const tabSwitcherOpeningWindows = new Map<number, { tabId: number; pendingCycles: number; startedAt: number }>();
+// Windows where the switcher is opening on a tab we just activated from a native page.
+const tabSwitcherNativeHopWindows = new Set<number>();
 const tabPreviewCaptureAt = new Map<number, number>();
+const tabPreviewCaptureTimers = new Map<number, ReturnType<typeof setTimeout>>();
 
 const respond = <T>(data: T): { success: true; data: T } => {
   return { success: true, data };
@@ -320,15 +326,56 @@ const openPopup = async (
   }
 };
 
+const buildTabSwitcherSnapshot = async (
+  tabsSnapshot: PaletteTabsSnapshot,
+  currentTab: chrome.tabs.Tab,
+  windowId: number | undefined,
+): Promise<TabSwitcherSnapshot> => {
+  const targetWindowId = windowId ?? currentTab.windowId ?? tabsSnapshot.currentWindowId ?? null;
+  const currentTabId = currentTab.id ?? tabsSnapshot.currentTabId ?? null;
+  const recentTabs =
+    targetWindowId === null
+      ? []
+      : tabsSnapshot.tabs
+          .filter((tab) => tab.windowId === targetWindowId)
+          .sort(
+            (a, b) =>
+              Number(b.id === currentTabId) - Number(a.id === currentTabId) ||
+              Number(b.active) - Number(a.active) ||
+              (b.lastAccessed ?? 0) - (a.lastAccessed ?? 0),
+          )
+          .slice(0, 5);
+
+  const previews = await getTabPreviews(recentTabs.flatMap((tab) => (tab.id === undefined ? [] : [tab.id]))).catch(
+    () => ({}) as Record<number, string>,
+  );
+
+  return {
+    tabs: recentTabs.map((tab) => ({
+      ...tab,
+      previewDataUrl: tab.id === undefined ? undefined : previews[tab.id],
+    })),
+    currentTabId,
+    windowId: targetWindowId,
+    startAtCurrent: targetWindowId !== null && tabSwitcherNativeHopWindows.has(targetWindowId),
+  };
+};
+
 const openOverlay = async (
-  tabId: number,
+  tab: chrome.tabs.Tab,
   mode: 'commands' | 'tabs',
   autoSwitchOnRelease = false,
   openedAt = Date.now(),
   releaseKey: TabSwitcherReleaseKey | null = null,
+  alreadyClosedOverlay = false,
 ): Promise<void> => {
-  if (mode === 'tabs') {
-    const tab = await chrome.tabs.get(tabId);
+  const tabId = tab.id;
+
+  if (tabId === undefined) {
+    throw new Error('Cannot open the overlay without an active tab.');
+  }
+
+  if (mode === 'tabs' && !alreadyClosedOverlay) {
     const alreadyOpen = tab.windowId !== undefined && tabSwitcherOpenWindows.has(tab.windowId);
 
     if (!alreadyOpen) {
@@ -336,10 +383,23 @@ const openOverlay = async (
     }
   }
 
-  await chrome.action.setPopup({ tabId, popup: '' });
   // Prefer a cached snapshot only when present; otherwise listTabs retries until stable.
-  const tabsSnapshot = (await readPaletteTabsSnapshot()) ?? (await listTabs());
-  const request = { action: 'overlay:open', mode, autoSwitchOnRelease, openedAt, releaseKey, tabsSnapshot };
+  const [, tabsSnapshot] = await Promise.all([
+    chrome.action.setPopup({ tabId, popup: '' }),
+    readPaletteTabsSnapshot().then((cached) => cached ?? listTabs()),
+  ]);
+
+  const switcherSnapshot =
+    mode === 'tabs' ? await buildTabSwitcherSnapshot(tabsSnapshot, tab, tab.windowId) : undefined;
+  const request = {
+    action: 'overlay:open',
+    mode,
+    autoSwitchOnRelease,
+    openedAt,
+    releaseKey,
+    tabsSnapshot: mode === 'commands' ? tabsSnapshot : undefined,
+    switcherSnapshot,
+  };
 
   try {
     const response = (await chrome.tabs.sendMessage(tabId, request)) as { success?: boolean } | undefined;
@@ -352,7 +412,10 @@ const openOverlay = async (
     // The page does not have an initialized surface yet.
   }
 
-  await chrome.tabs.sendMessage(tabId, { action: 'overlay:close', switching: true }).catch(() => undefined);
+  if (!alreadyClosedOverlay) {
+    await chrome.tabs.sendMessage(tabId, { action: 'overlay:close', switching: true }).catch(() => undefined);
+  }
+
   const script = artifacts.contentSurfaces[mode].file;
   await chrome.scripting.executeScript({ target: { tabId }, files: [script] });
   const response = (await chrome.tabs.sendMessage(tabId, request)) as { success?: boolean } | undefined;
@@ -445,16 +508,21 @@ const cycleTabSwitcher = async (
   }
 };
 
-const rememberTabSwitcher = async (windowId: number, surface: 'overlay' | 'popup'): Promise<number> => {
+const rememberTabSwitcher = async (
+  windowId: number,
+  surface: 'overlay' | 'popup',
+): Promise<{ pendingCycles: number; startAtCurrent: boolean }> => {
   tabSwitcherOpenWindows.add(windowId);
   tabSwitcherSurfaceByWindow.set(windowId, surface);
   const opening = tabSwitcherOpeningWindows.get(windowId);
   tabSwitcherOpeningWindows.delete(windowId);
+  const startAtCurrent = tabSwitcherNativeHopWindows.delete(windowId);
   await chrome.storage.session.set({ [`tabSwitcher:${windowId}`]: surface });
-  return opening?.pendingCycles ?? 0;
+  return { pendingCycles: opening?.pendingCycles ?? 0, startAtCurrent };
 };
 
 const clearTabSwitcher = async (windowId: number): Promise<void> => {
+  tabSwitcherNativeHopWindows.delete(windowId);
   tabSwitcherOpenWindows.delete(windowId);
   tabSwitcherSurfaceByWindow.delete(windowId);
   tabSwitcherOpeningWindows.delete(windowId);
@@ -498,6 +566,82 @@ const switchToPreviousTab = async (current: chrome.tabs.Tab): Promise<boolean> =
   return true;
 };
 
+// The overlay cannot run on native pages, so the switcher opens on the most recent injectable tab in the window.
+const switchToOverlayTab = async (
+  current: chrome.tabs.Tab,
+  openedAt: number,
+  rejectQueuedTabSwitcherLaunch: boolean,
+  excludedTabIds?: Set<number>,
+): Promise<boolean> => {
+  const { id: currentId, windowId } = current;
+  const isRootHop = excludedTabIds === undefined;
+
+  if (currentId === undefined || windowId === undefined || (isRootHop && tabSwitcherNativeHopWindows.has(windowId))) {
+    return false;
+  }
+
+  const excluded = excludedTabIds ?? new Set<number>();
+  excluded.add(currentId);
+
+  const tabs = await chrome.tabs.query({ windowId });
+  const fallbackTab = isRootHop ? selectPreviousTab(tabs, currentId) : undefined;
+  const candidates = tabs
+    .filter((tab) => tab.id !== undefined && !excluded.has(tab.id) && isOverlayPage(tab.url) && !tab.discarded)
+    .sort((a, b) => (b.lastAccessed ?? 0) - (a.lastAccessed ?? 0));
+
+  if (!candidates.length) {
+    if (!isRootHop || fallbackTab?.id === undefined) {
+      return false;
+    }
+
+    await chrome.tabs.update(fallbackTab.id, { active: true });
+    return true;
+  }
+
+  if (isRootHop) {
+    tabSwitcherNativeHopWindows.add(windowId);
+  }
+
+  for (const host of candidates) {
+    const hostId = host.id;
+
+    if (hostId === undefined) {
+      continue;
+    }
+
+    excluded.add(hostId);
+
+    try {
+      await chrome.tabs.update(hostId, { active: true });
+    } catch {
+      continue;
+    }
+
+    try {
+      if (await openCommandCenter('tabs', hostId, true, undefined, openedAt, rejectQueuedTabSwitcherLaunch)) {
+        return true;
+      }
+    } catch {
+      // Try the next eligible tab if opening the overlay on this host fails.
+    }
+  }
+
+  if (isRootHop) {
+    tabSwitcherNativeHopWindows.delete(windowId);
+
+    if (fallbackTab?.id !== undefined) {
+      try {
+        await chrome.tabs.update(fallbackTab.id, { active: true });
+        return true;
+      } catch {
+        return switchToPreviousTab(current);
+      }
+    }
+  }
+
+  return false;
+};
+
 const openCommandCenter = async (
   mode: 'commands' | 'tabs',
   requestedTabId?: number,
@@ -521,16 +665,9 @@ const openCommandCenter = async (
 
     // The Tab Switcher only runs on pages where the isolated overlay can be injected.
     // Native Chrome pages continue to use the extension action popup for Command Mode.
-    // On other pages, the Tab Switcher shortcut falls back to switching to the previous tab.
+    // On other pages, the Tab Switcher shortcut switches to the previous injectable tab and opens the switcher there.
     if (mode === 'tabs' && !isOverlayPage(tab.url)) {
-      return fromShortcut ? await switchToPreviousTab(tab) : false;
-    }
-
-    // Install the tiny release listener before the heavier Tab Switcher bundle.
-    // This closes the cold-start gap when a user taps the shortcut quickly.
-    if (mode === 'tabs' && fromShortcut) {
-      await installTabSwitcherReleaseMonitor(tab.id);
-      releaseKey = await getConfiguredTabSwitcherReleaseKey();
+      return fromShortcut ? await switchToOverlayTab(tab, openedAt, rejectQueuedTabSwitcherLaunch) : false;
     }
 
     const windowId = tab.windowId;
@@ -561,6 +698,20 @@ const openCommandCenter = async (
       openingLaunch = launch;
       tabSwitcherOpeningWindows.set(windowId, launch);
 
+      // Install the tiny release listener before the heavier Tab Switcher bundle.
+      // Register the opening lock first so a rapid second press queues a cycle instead of racing.
+      if (fromShortcut) {
+        const [, resolvedReleaseKey] = await Promise.all([
+          installTabSwitcherReleaseMonitor(tab.id),
+          getConfiguredTabSwitcherReleaseKey(),
+        ]);
+        releaseKey = resolvedReleaseKey;
+
+        if (tabSwitcherOpeningWindows.get(windowId) !== launch) {
+          return false;
+        }
+      }
+
       const liveSurface = await getLiveTabSwitcherSurface(tab.id, windowId);
 
       if (tabSwitcherOpeningWindows.get(windowId) !== launch) {
@@ -570,6 +721,7 @@ const openCommandCenter = async (
       if (liveSurface) {
         const pendingCycles = launch.pendingCycles;
         tabSwitcherOpeningWindows.delete(windowId);
+        tabSwitcherNativeHopWindows.delete(windowId);
         if (rejectQueuedTabSwitcherLaunch) {
           if (pendingCycles) {
             await cycleTabSwitcher(tab.id, windowId, liveSurface, pendingCycles);
@@ -592,7 +744,7 @@ const openCommandCenter = async (
         // Command Mode already captured a clean frame before it became visible.
         // Avoid replacing it with a frame captured during the overlay's compositor close.
         if (!closeResponse?.wasOpen) {
-          void captureTabPreview(tab.id, windowId, tab.url).catch(() => undefined);
+          void captureTabPreview(tab.id, windowId, tab.url, { allowWhileOpening: true }).catch(() => undefined);
         }
       }
     }
@@ -610,14 +762,38 @@ const openCommandCenter = async (
 
     if (isOverlayPage(tab.url)) {
       try {
-        await openOverlay(tab.id, mode, fromShortcut && mode === 'tabs', openedAt, releaseKey);
+        await openOverlay(
+          tab,
+          mode,
+          fromShortcut && mode === 'tabs',
+          openedAt,
+          releaseKey,
+          mode === 'tabs' && fromShortcut && windowId !== undefined,
+        );
         return true;
       } catch {
-        // Restricted or browser-managed pages use the extension popup.
+        // Tab Switcher never falls back to the narrow action popup.
+        // If injection fails on an http(s) tab (for example a fast tap during reload or a restricted error page),
+        // hop to another injectable tab or switch to the previous tab instead.
+        if (mode === 'tabs') {
+          if (openingWindowId !== undefined && tabSwitcherOpeningWindows.get(openingWindowId) === openingLaunch) {
+            tabSwitcherOpeningWindows.delete(openingWindowId);
+          }
+
+          if (fromShortcut && windowId !== undefined && !tabSwitcherNativeHopWindows.has(windowId)) {
+            return await switchToOverlayTab(tab, openedAt, rejectQueuedTabSwitcherLaunch);
+          }
+
+          return false;
+        }
       }
     }
 
-    await openPopup(tab.id, mode, fromShortcut && mode === 'tabs', openedAt, releaseKey);
+    if (mode === 'tabs') {
+      return false;
+    }
+
+    await openPopup(tab.id, mode, false, openedAt, releaseKey);
     return true;
   } catch (error) {
     if (
@@ -637,43 +813,133 @@ const isCapturablePage = (url?: string): boolean => {
   return Boolean(url && /^https?:\/\//i.test(url));
 };
 
+const clearScheduledTabPreviewCapture = (windowId: number): void => {
+  const timer = tabPreviewCaptureTimers.get(windowId);
+
+  if (timer) {
+    clearTimeout(timer);
+    tabPreviewCaptureTimers.delete(windowId);
+  }
+};
+
+const scheduleTabPreviewCapture = (tabId: number, windowId: number, expectedUrl?: string, delayMs = 80): void => {
+  if (
+    tabSwitcherOpenWindows.has(windowId) ||
+    tabSwitcherOpeningWindows.has(windowId) ||
+    tabSwitcherNativeHopWindows.has(windowId)
+  ) {
+    return;
+  }
+
+  clearScheduledTabPreviewCapture(windowId);
+
+  const timer = setTimeout(() => {
+    tabPreviewCaptureTimers.delete(windowId);
+    void captureTabPreview(tabId, windowId, expectedUrl).catch(() => undefined);
+  }, delayMs);
+
+  tabPreviewCaptureTimers.set(windowId, timer);
+};
+
 const removeTabPreview = async (tabId: number): Promise<void> => {
   await tabPreviewCache.remove(tabId);
 };
 
-const captureTabPreview = async (tabId: number, windowId: number, expectedUrl?: string): Promise<void> => {
-  if (tabSwitcherOpenWindows.has(windowId)) {
+const resizeTabPreview = async (dataUrl: string): Promise<string> => {
+  if (
+    typeof OffscreenCanvas === 'undefined' ||
+    typeof createImageBitmap !== 'function' ||
+    typeof FileReader === 'undefined'
+  ) {
+    return dataUrl;
+  }
+
+  try {
+    const response = await fetch(dataUrl);
+    const sourceBlob = await response.blob();
+    const bitmap = await createImageBitmap(sourceBlob);
+
+    try {
+      const scale = Math.min(1, TAB_PREVIEW_MAX_WIDTH / Math.max(1, bitmap.width));
+      const width = Math.max(1, Math.round(bitmap.width * scale));
+      const height = Math.max(1, Math.round(bitmap.height * scale));
+      const canvas = new OffscreenCanvas(width, height);
+      const context = canvas.getContext('2d');
+
+      if (!context) {
+        return dataUrl;
+      }
+
+      context.drawImage(bitmap, 0, 0, width, height);
+      const resizedBlob = await canvas.convertToBlob({ type: 'image/jpeg', quality: TAB_PREVIEW_JPEG_QUALITY });
+
+      return await new Promise<string>((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : dataUrl);
+        reader.onerror = () => resolve(dataUrl);
+        reader.readAsDataURL(resizedBlob);
+      });
+    } finally {
+      bitmap.close();
+    }
+  } catch {
+    return dataUrl;
+  }
+};
+
+const captureTabPreview = async (
+  tabId: number,
+  windowId: number,
+  expectedUrl?: string,
+  options?: { allowWhileOpening?: boolean },
+): Promise<void> => {
+  if (
+    tabSwitcherOpenWindows.has(windowId) ||
+    (!options?.allowWhileOpening &&
+      (tabSwitcherOpeningWindows.has(windowId) || tabSwitcherNativeHopWindows.has(windowId)))
+  ) {
+    return;
+  }
+
+  if (typeof chrome.tabs.captureVisibleTab !== 'function') {
     return;
   }
 
   const previewGeneration = tabPreviewCache.captureGeneration();
-  const now = Date.now();
+  const [activeTab] = await chrome.tabs.query({ active: true, windowId });
+  const url = activeTab?.url;
 
-  if (now - (tabPreviewCaptureAt.get(windowId) ?? 0) < 650) {
+  if (
+    activeTab?.id !== tabId ||
+    activeTab.status === 'loading' ||
+    !url ||
+    !isCapturablePage(url) ||
+    (expectedUrl && url !== expectedUrl)
+  ) {
+    return;
+  }
+
+  const now = Date.now();
+  const elapsed = now - (tabPreviewCaptureAt.get(windowId) ?? 0);
+
+  if (elapsed < 650) {
+    // Defer instead of dropping so a load-complete or activation capture after a recent one still runs.
+    scheduleTabPreviewCapture(tabId, windowId, url, 650 - elapsed + 20);
     return;
   }
 
   tabPreviewCaptureAt.set(windowId, now);
 
-  // Begin the capture while the user-invoked tab still has its activeTab grant.
-  const capturePromise = chrome.tabs.captureVisibleTab(windowId, { format: 'jpeg', quality: 40 }).catch(() => null);
+  const rawDataUrl = await chrome.tabs.captureVisibleTab(windowId, { format: 'jpeg', quality: 40 }).catch(() => null);
 
-  const [activeTab] = await chrome.tabs.query({ active: true, windowId });
-  const url = activeTab?.url;
-
-  if (activeTab?.id !== tabId || !url || !isCapturablePage(url) || (expectedUrl && url !== expectedUrl)) {
+  if (!rawDataUrl) {
     return;
   }
 
-  const dataUrl = await capturePromise;
-
-  if (!dataUrl) {
-    return;
-  }
-
+  const dataUrl = await resizeTabPreview(rawDataUrl);
   const [stillActive] = await chrome.tabs.query({ active: true, windowId });
 
-  if (stillActive?.id !== tabId || stillActive.url !== url) {
+  if (stillActive?.id !== tabId || stillActive.url !== url || tabSwitcherOpenWindows.has(windowId)) {
     return;
   }
 
@@ -725,9 +991,13 @@ chrome.action.onClicked.addListener((tab) => {
   }
 });
 
-chrome.tabs.onActivated.addListener(({ tabId }) => {
+chrome.tabs.onActivated.addListener(({ tabId, windowId }) => {
   void configureActionForTab(tabId).catch(() => undefined);
   broadcastTabChanges();
+
+  if (windowId !== undefined) {
+    scheduleTabPreviewCapture(tabId, windowId);
+  }
 });
 
 chrome.tabs.onCreated.addListener(broadcastTabChanges);
@@ -748,6 +1018,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 
 chrome.windows.onRemoved?.addListener((windowId) => {
   void clearTabSwitcher(windowId).catch(() => undefined);
+  clearScheduledTabPreviewCapture(windowId);
   tabPreviewCaptureAt.delete(windowId);
 });
 chrome.windows.onFocusChanged?.addListener((windowId) => {
@@ -772,9 +1043,13 @@ chrome.tabs.onUpdated.addListener((_tabId, changes) => {
   }
 });
 
-chrome.tabs.onUpdated.addListener((tabId, changes) => {
+chrome.tabs.onUpdated.addListener((tabId, changes, tab) => {
   if (changes.url) {
     void removeTabPreview(tabId).catch(() => undefined);
+  }
+
+  if (changes.status === 'complete' && tab.active && tab.windowId !== undefined && isCapturablePage(tab.url)) {
+    scheduleTabPreviewCapture(tabId, tab.windowId, tab.url, 150);
   }
 });
 
@@ -1303,12 +1578,11 @@ const handleRequest = async (
       const windowId = message.windowId ?? asPositiveInteger(sender.tab?.windowId);
 
       if (windowId === undefined) {
-        return typedBackgroundResult(action, { pendingCycles: 0 });
+        return typedBackgroundResult(action, { pendingCycles: 0, startAtCurrent: false });
       }
 
       const surface = message.surface === 'popup' ? 'popup' : 'overlay';
-      const pendingCycles = await rememberTabSwitcher(windowId, surface);
-      return typedBackgroundResult(action, { pendingCycles });
+      return typedBackgroundResult(action, await rememberTabSwitcher(windowId, surface));
     }
 
     case 'tabs:switcher-hidden': {
@@ -1852,17 +2126,30 @@ void tabNameSessionInitialization.finally(() => {
 const activateTab = async (tabId: number, sourceTabId?: number): Promise<boolean> => {
   const tab = await chrome.tabs.get(tabId);
 
-  if (sourceTabId !== undefined) {
-    const source = await chrome.tabs.get(sourceTabId).catch(() => undefined);
-    await chrome.tabs.sendMessage(sourceTabId, { action: 'overlay:close', switching: true }).catch(() => undefined);
-
-    if (source?.windowId !== undefined) {
-      void clearTabSwitcher(source.windowId).catch(() => undefined);
-    }
+  if (tab.windowId !== undefined) {
+    void clearTabSwitcher(tab.windowId).catch(() => undefined);
   }
+
+  // Activate the destination first so releasing the shortcut switches immediately;
+  // clean up the source overlay in parallel without blocking the tab switch.
+  const closeSource =
+    sourceTabId === undefined
+      ? undefined
+      : (async () => {
+          const source = await chrome.tabs.get(sourceTabId).catch(() => undefined);
+
+          if (source?.windowId !== undefined && source.windowId !== tab.windowId) {
+            void clearTabSwitcher(source.windowId).catch(() => undefined);
+          }
+
+          await chrome.tabs
+            .sendMessage(sourceTabId, { action: 'overlay:close', switching: true })
+            .catch(() => undefined);
+        })();
 
   await chrome.windows.update(tab.windowId, { focused: true });
   await chrome.tabs.update(tabId, { active: true });
+  void closeSource?.catch(() => undefined);
   return true;
 };
 

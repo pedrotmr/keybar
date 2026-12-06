@@ -2,6 +2,7 @@ import type { MouseEventHandler, PointerEventHandler } from 'react';
 import type { ManagedTab } from '@/utils/tabItems';
 import { optionId, tabHost, tabInitials } from '../helpers';
 import { TabFavicon } from './TabFavicon';
+import { TabPreviewFallback } from './TabPreviewFallback';
 
 interface TabCardDataProps {
   tab: ManagedTab;
@@ -67,13 +68,7 @@ export function TabCard({
         {tab.previewDataUrl ? (
           <img className="tab-card-screenshot" src={tab.previewDataUrl} alt="" decoding="async" />
         ) : (
-          <div className="tab-preview-fallback" aria-hidden="true">
-            <span className="tab-preview-emblem">
-              <span>{tabInitials(tab)}</span>
-              {tab.favIconUrl && <TabFavicon key={tab.favIconUrl} src={tab.favIconUrl} />}
-            </span>
-            <span className="tab-preview-host">{host || 'Open tab'}</span>
-          </div>
+          <TabPreviewFallback tab={tab} />
         )}
       </div>
 
